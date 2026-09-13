@@ -52,3 +52,35 @@ isolated checkout; strict typing, formatting, lint, package build and clean-whee
 release smoke passed. Synthetic wheel evidence proves the package contract, not
 live cost coverage. New tests cover scope confinement, whole-root parity and
 pending-versus-failed delivery semantics.
+
+## Follow-up: exact native usage trace
+
+The same pilot job was traced successfully on 2026-09-13. Ingest its attempt
+stdout files explicitly alongside the job directory: current finished-receipt
+discovery suppresses legacy stdout discovery, and these receipts lacked native
+session coordinates. The adapter reads structured session IDs; do not extract
+IDs from arbitrary tool-output text.
+
+```sh
+milton ingest fab --source fab=/path/to/jobs/JOB \
+  --source fab=/path/to/jobs/JOB/attempts/0/stdout \
+  --source fab=/path/to/jobs/JOB/attempts/1/stdout \
+  --source fab=/path/to/jobs/JOB/attempts/2/stdout \
+  --store /path/to/new-native-store.sqlite --format json
+milton ingest opencode --since START_UTC --until END_UTC \
+  --store /path/to/new-native-store.sqlite --format json
+milton activity fab.job=JOB --store /path/to/new-native-store.sqlite --format json
+milton cost --per-outcome --store /path/to/new-native-store.sqlite --format json
+```
+
+Choose the actual attempt files and UTC bounds for the job. The time window
+bounds acquisition; attribution still requires exact source relationships.
+This pilot yielded seven native usage observations, all attributed by exact
+directed paths, with six non-counting Fab rollups excluded. Three stdout banner
+lines generated visible malformed-record warnings. Native monetary values were
+zero with unknown economic kind and accuracy: neither actual free execution nor
+subscription inclusion is established. Delivery remains pending/unknown.
+
+This resolves the native-coordinate question above for one job. Repeated jobs,
+provider billing evidence and authoritative acceptance still remain before using
+these reports to optimize cost per accepted change.
