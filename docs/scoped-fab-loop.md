@@ -55,17 +55,15 @@ pending-versus-failed delivery semantics.
 
 ## Follow-up: exact native usage trace
 
-The same pilot job was traced successfully on 2026-09-13. Ingest its attempt
-stdout files explicitly alongside the job directory: current finished-receipt
-discovery suppresses legacy stdout discovery, and these receipts lacked native
-session coordinates. The adapter reads structured session IDs; do not extract
+The same pilot job was traced successfully on 2026-09-13. The initial trace required explicit attempt stdout files because finished-receipt
+discovery suppressed them despite missing native session coordinates. The next
+loop corrected discovery: the job directory now includes supported stdout when
+a valid matching receipt lacks a usable native coordinate. Explicit files remain
+supported for diagnosis. The adapter reads structured session IDs; do not extract
 IDs from arbitrary tool-output text.
 
 ```sh
 milton ingest fab --source fab=/path/to/jobs/JOB \
-  --source fab=/path/to/jobs/JOB/attempts/0/stdout \
-  --source fab=/path/to/jobs/JOB/attempts/1/stdout \
-  --source fab=/path/to/jobs/JOB/attempts/2/stdout \
   --store /path/to/new-native-store.sqlite --format json
 milton ingest opencode --since START_UTC --until END_UTC \
   --store /path/to/new-native-store.sqlite --format json
@@ -84,3 +82,12 @@ subscription inclusion is established. Delivery remains pending/unknown.
 This resolves the native-coordinate question above for one job. Repeated jobs,
 provider billing evidence and authoritative acceptance still remain before using
 these reports to optimize cost per accepted change.
+
+Automatic discovery was replayed against the original manual trace in a fresh
+store. All seven selected attribution paths, accounting classifications and
+outcomes match. Nonselected candidate search paths differ with ingestion order;
+whole JSON byte equality is not claimed. The follow-up passed 129 tests with
+two sibling integration skips, lint and strict typing. Malformed or mismatched
+finished receipts cannot suppress native identity discovery; a valid native
+coordinate still avoids redundant transcript reads. No producer receipt or
+existing normalized event was rewritten.

@@ -351,7 +351,39 @@ def _has_exact_attempt_receipt(stdout: Path) -> bool:
     except ValueError:
         return False
     receipts = stdout.parents[2] / "receipts"
-    return (receipts / f"attempt-{attempt_index}-finished.json").is_file()
+    try:
+        raw = json.loads(
+            (receipts / f"attempt-{attempt_index}-finished.json").read_text(encoding="utf-8")
+        )
+    except (OSError, ValueError):
+        return False
+    if not isinstance(raw, dict) or raw.get("schema") != _RECEIPT_SCHEMA:
+        return False
+    if (
+        raw.get("kind") != "attempt_finished"
+        or raw.get("job_id") != stdout.parents[2].name
+        or raw.get("attempt_idx") != attempt_index
+    ):
+        return False
+    namespace = {
+        "claude-cli": "claude-code.session",
+        "codex": "codex.session",
+        "opencode": "opencode.session",
+    }.get(string_or_none(_receipt_spec(stdout).get("backend")) or "")
+    coordinates = raw.get("native_coordinates")
+    # A finished receipt without a usable native coordinate cannot replace
+    # the transcript's identity evidence. Transcript ingestion emits only a
+    # crosswalk, so retaining it does not duplicate execution or cost events.
+    return (
+        namespace is not None
+        and isinstance(coordinates, list)
+        and any(
+            isinstance(item, dict)
+            and item.get("namespace") == namespace
+            and string_or_none(item.get("value")) is not None
+            for item in coordinates
+        )
+    )
 
 
 def _read_execution_receipt(

@@ -18,6 +18,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Fab finished receipts without usable native session coordinates no longer
+  hide attempt stdout identity evidence. Matching native coordinates retain
+  receipt-first discovery; fallback adds identity links without cost events.
+
 - A Fab `--source` may point to one job directory. Scoped discovery reads only
   that job's receipts or supported legacy attempt output, without visiting
   sibling jobs or the fleet ledger.

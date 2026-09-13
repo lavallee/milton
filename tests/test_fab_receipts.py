@@ -347,3 +347,49 @@ def test_pending_delivery_is_not_reported_as_failure(tmp_path: Path) -> None:
         "needs_review",
         "uncertain",
     ]
+
+
+def test_missing_native_coordinate_discovers_stdout_without_duplicate_events(
+    tmp_path: Path,
+) -> None:
+    _fab_fixture(tmp_path)
+    job = tmp_path / "jobs" / JOB
+    (job / "spec.json").write_text(json.dumps({"id": JOB, "backend": "opencode"}))
+    stdout = job / "attempts" / "0" / "stdout"
+    stdout.parent.mkdir(parents=True)
+    stdout.write_text(json.dumps({"sessionID": "native-session"}) + "\n")
+    receipt = job / "receipts" / "attempt-0-finished.json"
+    raw = json.loads(receipt.read_text())
+    raw["native_coordinates"] = []
+    receipt.write_text(json.dumps(raw))
+    adapter = FabAdapter()
+    assert stdout in list(adapter.discover([job]))
+    assert stdout in list(adapter.discover([tmp_path]))
+    with MiltonStore(tmp_path / "automatic.db") as store:
+        Ingestor(store).run([adapter], roots={"fab": [job]})
+        event_ids = {event.event_id for event in store.events()}
+        activity = build_activity(store, ExternalIdentity("fab.job", JOB), max_depth=8)
+        assert ExternalIdentity("opencode.session", "native-session") in activity.related_identities
+        second = Ingestor(store).run([adapter], roots={"fab": [job]})
+        assert all(summary.sources_unchanged for summary in second.adapters)
+        assert {event.event_id for event in store.events()} == event_ids
+    raw["native_coordinates"] = [{"namespace": "opencode.session", "value": "native-session"}]
+    receipt.write_text(json.dumps(raw))
+    assert stdout not in list(adapter.discover([job]))
+
+
+def test_invalid_finished_receipt_does_not_hide_identity_evidence(tmp_path: Path) -> None:
+    _fab_fixture(tmp_path)
+    job = tmp_path / "jobs" / JOB
+    (job / "spec.json").write_text(json.dumps({"id": JOB, "backend": "opencode"}))
+    stdout = job / "attempts" / "0" / "stdout"
+    stdout.parent.mkdir(parents=True)
+    stdout.write_text("{}\n")
+    receipt = job / "receipts" / "attempt-0-finished.json"
+    original = json.loads(receipt.read_text())
+    original["native_coordinates"] = [{"namespace": "opencode.session", "value": "session"}]
+    for field, value in [("schema", "wrong"), ("job_id", "another-job"), ("attempt_idx", 9)]:
+        receipt.write_text(json.dumps({**original, field: value}))
+        assert stdout in list(FabAdapter().discover([job]))
+    receipt.write_text("not json")
+    assert stdout in list(FabAdapter().discover([job]))
