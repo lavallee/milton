@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **Normalization compatibility:** Fab `needs_review` and `uncertain` receipts
+  normalize to `unknown`, with their native status retained, rather than
+  reporting a failed outcome. Existing normalized stores are immutable: build
+  a fresh derived store from the retained sources for this correction, compare
+  coverage, and keep the old store for rollback. `--force` is not a migration.
+  Finding ledgers and action receipts remain authoritative and must be preserved.
+
+### Fixed
+
+- A Fab `--source` may point to one job directory. Scoped discovery reads only
+  that job's receipts or supported legacy attempt output, without visiting
+  sibling jobs or the fleet ledger.
+
 ### Added
 
 - A dependency-free, explicit-source-only `barnowl.research-outcome/v1`

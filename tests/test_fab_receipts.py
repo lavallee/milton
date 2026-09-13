@@ -289,3 +289,61 @@ def test_fab_receipts_trace_exactly_and_rollups_do_not_count(tmp_path: Path) -> 
             roots={"fab": [fab_root], "somm": [somm_path]},
         )
         assert all(summary.sources_unchanged for summary in second.adapters)
+
+
+def test_single_job_discovery_does_not_visit_siblings(tmp_path: Path) -> None:
+    _fab_fixture(tmp_path)
+    sibling = tmp_path / "jobs" / "other-job" / "receipts"
+    sibling.mkdir(parents=True)
+    (sibling / "job-submitted.json").write_text("{}")
+    job_root = tmp_path / "jobs" / JOB
+    discovered = list(FabAdapter().discover([job_root]))
+    assert discovered
+    assert all(path.is_relative_to(job_root) for path in discovered)
+    # Repeated roots must not duplicate receipts.
+    assert set(FabAdapter().discover([job_root, job_root])) == set(discovered)
+
+
+def test_single_job_ingestion_matches_state_root(tmp_path: Path) -> None:
+    source = tmp_path / "fab"
+    _fab_fixture(source)
+    with MiltonStore(tmp_path / "whole.db") as whole:
+        Ingestor(whole).run([FabAdapter()], roots={"fab": [source]})
+        expected = {event.event_id for event in whole.events()}
+    with MiltonStore(tmp_path / "job.db") as scoped:
+        Ingestor(scoped).run([FabAdapter()], roots={"fab": [source / "jobs" / JOB]})
+        actual = {event.event_id for event in scoped.events()}
+    assert actual == expected
+    assert actual
+
+
+def test_pending_delivery_is_not_reported_as_failure(tmp_path: Path) -> None:
+    from milton.model import OutcomePayload, OutcomeStatus
+
+    for index, status in enumerate(("needs_review", "uncertain", "failed", "done")):
+        _write_receipt(
+            tmp_path,
+            f"delivery-{index}.json",
+            {
+                "receipt_id": f"delivery-{index}",
+                "kind": "delivery_outcome",
+                "occurred_at": f"2026-07-17T11:00:0{index}Z",
+                "job_id": f"job-{index}",
+                "outcome": {"status": status},
+            },
+        )
+    with MiltonStore(tmp_path / "pending.db") as store:
+        Ingestor(store).run([FabAdapter()], roots={"fab": [tmp_path / "jobs" / JOB]})
+        outcomes = [event for event in store.events() if isinstance(event.payload, OutcomePayload)]
+    assert [
+        event.payload.status for event in outcomes if isinstance(event.payload, OutcomePayload)
+    ] == [
+        OutcomeStatus.UNKNOWN,
+        OutcomeStatus.UNKNOWN,
+        OutcomeStatus.FAILED,
+        OutcomeStatus.SUCCEEDED,
+    ]
+    assert [event.attributes.get("native_status") for event in outcomes[:2]] == [
+        "needs_review",
+        "uncertain",
+    ]

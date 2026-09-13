@@ -58,6 +58,17 @@ class FabAdapter:
             expanded = root.expanduser()
             if expanded.is_file():
                 candidates = [expanded]
+            elif (expanded / "receipts").is_dir() or (
+                (expanded / "spec.json").is_file() and (expanded / "attempts").is_dir()
+            ):
+                # A single job is a useful audit boundary. Do not visit sibling
+                # jobs or the global ledger when this root is explicit.
+                candidates = list(expanded.glob("receipts/*.json"))
+                candidates.extend(
+                    stdout
+                    for stdout in expanded.glob("attempts/*/stdout")
+                    if _supported_receipt(stdout) and not _has_exact_attempt_receipt(stdout)
+                )
             else:
                 candidates = [expanded / "ledger.jsonl"]
                 jobs = expanded / "jobs"
@@ -461,6 +472,11 @@ def _read_execution_receipt(
                 attributes={
                     **attributes,
                     "semantic": kind == "delivery_outcome",
+                    **(
+                        {"native_status": str(outcome["status"])}
+                        if outcome.get("status") in {"needs_review", "uncertain"}
+                        else {}
+                    ),
                     "reason": _protected_text(outcome.get("reason"), content_policy),
                     "reason_tags": _string_list(outcome.get("reason_tags")),
                 },
@@ -632,8 +648,6 @@ def _receipt_outcome_status(value: object) -> OutcomeStatus:
         "escalated",
         "fail",
         "failed",
-        "needs_review",
-        "uncertain",
     }:
         return OutcomeStatus.FAILED
     return OutcomeStatus.UNKNOWN

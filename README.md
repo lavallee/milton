@@ -103,6 +103,8 @@ On Lisbon, the default discovery roots cover the live local stores. Override a
 root when needed with a repeatable `--source ADAPTER=PATH` option. The built-in
 adapters and their coverage are documented in [source adapters](docs/adapters.md).
 
+For a bounded single-job audit, see [the scoped Fab workflow](docs/scoped-fab-loop.md).
+
 To inspect everything connected to a George/Fab run:
 
 ```console
