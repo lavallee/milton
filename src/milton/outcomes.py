@@ -202,6 +202,7 @@ class OutcomeAttributionProjection:
     outcomes: tuple[OutcomeRollup, ...]
     outcome_types: tuple[str, ...]
     source_coverage: dict[str, JsonValue]
+    outcome_inventory: tuple[OutcomeCandidate, ...]
 
     def __post_init__(self) -> None:
         reconciled = (
@@ -226,6 +227,22 @@ class OutcomeAttributionProjection:
                 "attributed_usd": str(amount),
                 "cost_per_outcome_usd": str(amount / distinct) if distinct else None,
             }
+        inventory: list[JsonValue] = []
+        for candidate in self.outcome_inventory:
+            matching = [
+                item for item in self.outcomes
+                if (item.outcome_type, item.reference)
+                == (candidate.outcome_type, candidate.reference)
+            ]
+            inventory.append({
+                **candidate.to_dict(),
+                "cost_coverage": "attributed_observations" if matching else "no_attributed_observations",
+                "selected_amount_usd": (
+                    str(sum((item.amount_usd for item in matching), Decimal(0)))
+                    if matching else None
+                ),
+                "amounts_by_kind": [item.to_dict() for item in matching],
+            })
         return {
             "schema_version": 1,
             "accounting_schema_version": 1,
@@ -242,6 +259,18 @@ class OutcomeAttributionProjection:
                 "satisfied": True,
             },
             "denominators": denominators,
+            "denominator_scope": "outcomes_with_attributed_cost_observations",
+            "outcome_inventory_scope": "latest_known_outcomes_in_supplied_evidence",
+            "outcome_inventory": inventory,
+            "outcome_coverage": {
+                "known_outcomes": len(inventory),
+                "with_attributed_observations": sum(
+                    1 for candidate in self.outcome_inventory
+                    if any((item.outcome_type, item.reference)
+                           == (candidate.outcome_type, candidate.reference)
+                           for item in self.outcomes)
+                ),
+            },
             "reason_counts": dict(sorted(reasons.items())),
             "outcomes": [outcome.to_dict() for outcome in self.outcomes],
             "records": [record.to_dict() for record in self.records],
@@ -270,6 +299,21 @@ class OutcomeAttributionProjection:
                 f"{outcome.reference.value} [{outcome.status}/{outcome.economic_kind}]: "
                 f"${outcome.amount_usd} from {outcome.observations} observation(s)"
             )
+        lines.extend(["", "Known outcomes without attributed cost observations:"])
+        uncovered = [
+            item for item in self.outcome_inventory
+            if not any((row.outcome_type, row.reference) == (item.outcome_type, item.reference)
+                       for row in self.outcomes)
+        ]
+        if not uncovered:
+            lines.append("  none")
+        for item in uncovered:
+            lines.append(
+                f"  {item.reference.namespace}={item.reference.value} "
+                f"[{item.status}]: cost unknown"
+            )
+        lines.append("Inventory is latest known evidence; time filters select costs only.")
+        lines.append("Reported outcomes do not by themselves establish acceptance or product value.")
         gaps = [
             record for record in self.records if record.state is not AttributionState.ATTRIBUTED
         ]
@@ -368,6 +412,7 @@ def build_outcome_attribution(
         outcomes=_rollups(records),
         outcome_types=allowed_types,
         source_coverage=source_coverage or {},
+        outcome_inventory=candidates,
     )
 
 

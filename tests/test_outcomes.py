@@ -1,3 +1,4 @@
+import json
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
@@ -418,3 +419,36 @@ def test_store_time_window_is_exclusive_and_conserves_selected_subset(tmp_path: 
     assert projection.selected_total_usd == Decimal("2.00")
     assert projection.attributed_total_usd == Decimal("2.00")
     assert [record.cost_event_id for record in projection.records] == [after_cost.event_id]
+
+
+def test_inventory_keeps_uncosted_work_and_does_not_dilute_cost_denominator() -> None:
+    call = model_call("covered")
+    observation = cost(call, "2")
+    covered = fab_outcome("covered")
+    unknown = fab_outcome("uncosted", status=OutcomeStatus.UNKNOWN)
+    projection = build_outcome_attribution(
+        [call, observation, covered, unknown], [],
+        [produced(TypedRef("fab.job", "covered"), TypedRef("somm.call", "covered"))],
+        outcome_types=["fab.job"],
+    )
+    result = json.loads(json.dumps(projection.to_dict()))
+    inventory = {row["reference"]["value"]: row for row in result["outcome_inventory"]}
+    assert inventory["uncosted"]["selected_amount_usd"] is None
+    assert inventory["uncosted"]["status"] == "unknown"
+    assert inventory["covered"]["selected_amount_usd"] == "2"
+    assert result["denominators"]["fab.job"]["cost_per_outcome_usd"] == "2"
+    assert result["outcome_coverage"] == {"known_outcomes": 2, "with_attributed_observations": 1}
+    assert "fab.job=uncosted [unknown]: cost unknown" in projection.to_text()
+
+
+def test_inventory_survives_empty_cost_window_and_respects_outcome_type() -> None:
+    job = fab_outcome("known")
+    projection = build_outcome_attribution(
+        [job, git_outcome("abc")], [], [], cost_event_ids=[], outcome_types=["fab.job"]
+    ).to_dict()
+    projection_json = json.loads(json.dumps(projection))
+    assert len(projection_json["outcome_inventory"]) == 1
+    assert projection_json["outcome_inventory"][0]["reference"]["value"] == "known"
+    assert projection_json["outcome_inventory"][0]["selected_amount_usd"] is None
+    assert projection["outcomes"] == []
+    assert projection_json["conservation"]["satisfied"] is True
