@@ -71,6 +71,11 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--version", action="version", version=f"milton {__version__}")
     subparsers = parser.add_subparsers(dest="command", required=True)
 
+    refresh = subparsers.add_parser("refresh-fab", help="refresh an explicit completed-job cohort")
+    refresh.add_argument("--jobs-root", type=Path, required=True)
+    refresh.add_argument("--job-id", action="append", required=True)
+    refresh.add_argument("--store", type=Path, required=True)
+
     init = subparsers.add_parser("init", help="initialize a local Milton data directory")
     init.add_argument("--store", type=Path, default=Path(".milton/events.db"))
     init.add_argument("--findings", type=Path, default=Path(".milton/findings.jsonl"))
@@ -378,6 +383,15 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser = _parser()
     args = parser.parse_args(argv)
     try:
+        if args.command == "refresh-fab":
+            from milton.fab_refresh import refresh_fab
+
+            document = refresh_fab(
+                jobs_root=args.jobs_root, job_ids=args.job_id, store_path=args.store
+            )
+            print(json.dumps(document, sort_keys=True))
+            return 1 if document["failed"] or document["missing_outcome_jobs"] else 0
+
         if args.command == "init":
             with MiltonStore(args.store):
                 pass
