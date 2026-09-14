@@ -9,7 +9,7 @@ from milton.activity import build_activity
 from milton.adapters import FabAdapter, SommAdapter
 from milton.crosswalk import ExternalIdentity
 from milton.ingest import Ingestor
-from milton.model import CostObservationRole, CostPayload
+from milton.model import CostObservationRole, CostPayload, OutcomePayload, OutcomeStatus
 from milton.outcomes import AttributionState
 from milton.relations import TypedRef
 from milton.store import MiltonStore
@@ -393,3 +393,42 @@ def test_invalid_finished_receipt_does_not_hide_identity_evidence(tmp_path: Path
         assert stdout in list(FabAdapter().discover([job]))
     receipt.write_text("not json")
     assert stdout in list(FabAdapter().discover([job]))
+
+
+def test_retained_review_retry_keeps_both_observations_and_replays(tmp_path: Path) -> None:
+    _fab_fixture(tmp_path)
+    with MiltonStore(tmp_path / "milton.sqlite") as store:
+        first = Ingestor(store).run([FabAdapter()], roots={"fab": [tmp_path]})
+        assert not first.failed, first.to_text()
+        before_ids = {event.event_id for event in store.events()}
+        _write_receipt(tmp_path, "attempt-0-verifier-0123456789abcdef.json", {
+            "receipt_id": "receipt-verifier-retry",
+            "kind": "verifier",
+            "occurred_at": "2026-07-17T11:00:00Z",
+            "job_id": JOB,
+            "attempt_id": ATTEMPT,
+            "attempt_idx": 0,
+            "review_id": "review-1",
+            "review": {
+                "review_id": "review-1", "recommendation": "uncertain",
+                "capability": {"state": "degraded", "reason": "profile unavailable"},
+            },
+        })
+        refreshed = Ingestor(store).run([FabAdapter()], roots={"fab": [tmp_path]})
+        assert not refreshed.failed, refreshed.to_text()
+        reviews = [event for event in store.events()
+                   if isinstance(event.payload, OutcomePayload)
+                   and event.payload.outcome_type == "fab.verifier"]
+        assert len(reviews) == 2
+        assert len({event.event_id for event in reviews}) == 2
+        assert {event.payload.reference for event in reviews
+                if isinstance(event.payload, OutcomePayload)} == {"review-1"}
+        assert {event.payload.status for event in reviews
+                if isinstance(event.payload, OutcomePayload)} == {
+                    OutcomeStatus.SUCCEEDED, OutcomeStatus.UNKNOWN,
+                }
+        assert before_ids <= {event.event_id for event in store.events()}
+        after_ids = {event.event_id for event in store.events()}
+        replay = Ingestor(store).run([FabAdapter()], roots={"fab": [tmp_path]})
+        assert not replay.failed, replay.to_text()
+        assert {event.event_id for event in store.events()} == after_ids

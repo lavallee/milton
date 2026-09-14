@@ -199,3 +199,10 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for evidence-contract expectations and
 ## License
 
 MIT.
+
+Fab can retain several verifier observations for one review lineage and attempt.
+Milton preserves canonical receipt event IDs for existing stores, and uses each
+revision receipt's ID for Fab's `attempt-N-verifier-<16-hex-revision>.json` files.
+The shared review reference remains traceable while an unavailable review, later
+retry, or correction remains a separate observation. Replaying an unchanged
+cohort does not duplicate those observations.

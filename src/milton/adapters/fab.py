@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import Iterator, Sequence
 from datetime import UTC, datetime
 from decimal import Decimal, InvalidOperation
@@ -522,8 +523,18 @@ def _read_execution_receipt(
             protected_review, review_status, review_metadata = protected_json(
                 review, content_policy
             )
+            # Fab retains retry/correction receipts under a content-revision
+            # filename while keeping the original review lineage ID. Give
+            # those observations their receipt identity, preserving legacy
+            # event IDs for canonical receipts already present in stores.
+            revised_receipt = re.fullmatch(
+                r"attempt-[0-9]+-verifier-[0-9a-f]{16}\.json", source.name
+            ) is not None
             event = NormalizedEvent.create(
-                source=SourceRef("fab", review_id, str(source)),
+                source=SourceRef(
+                    "fab", f"verifier-receipt:{receipt_id}" if revised_receipt else review_id,
+                    str(source),
+                ),
                 occurred_at=timestamp,
                 recorded_at=timestamp,
                 payload=OutcomePayload(
