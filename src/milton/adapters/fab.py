@@ -49,6 +49,7 @@ _TRANSCRIPT_NAMESPACES = {
     "opencode": "opencode.session",
 }
 _RECEIPT_SCHEMA = "fab.execution-receipt/v1"
+_RESUMED_OUTCOME_PREFIX = "job-outcome-attempt-"
 
 
 class FabAdapter:
@@ -96,7 +97,7 @@ class FabAdapter:
         if source.name == "stdout":
             return _read_attempt_receipt(source, since=since)
         stats = ReadStats()
-        receipt_coverage = _receipt_coverage(source.parent)
+        receipt_coverage, terminal_coverage = _receipt_coverage(source.parent)
 
         def records() -> Iterator[AdapterRecord]:
             try:
@@ -215,8 +216,13 @@ class FabAdapter:
                         continue
 
                     terminal_status = string_or_none(raw.get("to"))
-                    if event_type == "status_changed" and terminal_status in _TERMINAL_STATUSES:
-                        if (job_id, "job_outcome") in receipt_coverage:
+                    if (
+                        event_type == "status_changed"
+                        and terminal_status is not None
+                        and terminal_status in _TERMINAL_STATUSES
+                    ):
+                        covered_through = terminal_coverage.get((job_id, terminal_status))
+                        if covered_through is not None and timestamp <= covered_through:
                             stats.skipped_records += 1
                             continue
                         event = NormalizedEvent.create(
@@ -338,24 +344,51 @@ def _receipt_header(raw: object) -> tuple[str, str, str, datetime]:
     )
 
 
-def _receipt_coverage(root: Path) -> set[tuple[str, str]]:
+def _validate_outcome_path(path: Path, raw: dict[str, object], job_id: str, kind: str) -> None:
+    if kind != "job_outcome":
+        return
+    if path.parent.parent.name != job_id:
+        raise ValueError("Fab job outcome does not match its job directory")
+    if not path.name.startswith(_RESUMED_OUTCOME_PREFIX):
+        return
+    index = _integer(raw.get("attempt_idx"))
+    if (
+        index is None
+        or index < 0
+        or raw.get("attempt_id") != f"{job_id}:attempt:{index}"
+        or path.name != f"{_RESUMED_OUTCOME_PREFIX}{index}.json"
+    ):
+        raise ValueError("invalid Fab job outcome attempt coordinate")
+
+
+def _receipt_coverage(
+    root: Path,
+) -> tuple[set[tuple[str, str]], dict[tuple[str, str], datetime]]:
     coverage: set[tuple[str, str]] = set()
+    terminal: dict[tuple[str, str], datetime] = {}
     jobs = root / "jobs"
     if not jobs.is_dir():
-        return coverage
+        return coverage, terminal
     for path in jobs.glob("*/receipts/*.json"):
         try:
             raw = json.loads(path.read_text(encoding="utf-8"))
-            _, kind, job_id, _ = _receipt_header(raw)
+            _, kind, job_id, timestamp = _receipt_header(raw)
+            _validate_outcome_path(path, raw, job_id, kind)
         except (OSError, ValueError):
             continue
-        if kind == "attempt_finished":
+        if kind == "job_outcome":
+            outcome = raw.get("outcome")
+            status = outcome.get("status") if isinstance(outcome, dict) else None
+            if isinstance(status, str) and status in _TERMINAL_STATUSES:
+                key = (job_id, status)
+                terminal[key] = max(timestamp, terminal.get(key, timestamp))
+        elif kind == "attempt_finished":
             attempt_index = _integer(raw.get("attempt_idx"))
             if attempt_index is not None:
                 coverage.add((job_id, f"attempt_finished:{attempt_index}"))
         else:
             coverage.add((job_id, kind))
-    return coverage
+    return coverage, terminal
 
 
 def _needs_transcript(stdout: Path) -> bool:
@@ -395,6 +428,7 @@ def _read_execution_receipt(
             raw = json.loads(source.read_text(encoding="utf-8"))
             receipt_id, kind, job_id, timestamp = _receipt_header(raw)
             receipt = cast(dict[str, object], raw)
+            _validate_outcome_path(source, receipt, job_id, kind)
         except (OSError, json.JSONDecodeError, KeyError, TypeError, ValueError) as error:
             stats.malformed_records += 1
             stats.warn("malformed-execution-receipt", str(error), source)
@@ -479,8 +513,11 @@ def _read_execution_receipt(
                 dict[str, object],
                 receipt.get("outcome") if isinstance(receipt.get("outcome"), dict) else {},
             )
+            native_id = f"{kind}:{job_id}"
+            if kind == "job_outcome" and source.name.startswith(_RESUMED_OUTCOME_PREFIX):
+                native_id = f"{native_id}:attempt:{receipt['attempt_idx']}"
             event = NormalizedEvent.create(
-                source=SourceRef("fab", f"{kind}:{job_id}", str(source)),
+                source=SourceRef("fab", native_id, str(source)),
                 occurred_at=timestamp,
                 recorded_at=timestamp,
                 payload=OutcomePayload(
