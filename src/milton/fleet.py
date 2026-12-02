@@ -21,6 +21,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, replace
 from datetime import datetime
 from functools import partial
+from itertools import batched, chain
 from pathlib import Path
 from typing import cast
 
@@ -374,19 +375,23 @@ def merge_fleet(
                             counts["conflicts"] += 1
                             continue
                         counts["events" if inserted else "duplicates"] += 1
-                appends: list[Callable[[], bool]] = [
-                    partial(merged.append_crosswalk, crosswalk)
-                    for crosswalk in store.crosswalk_records()
-                ]
-                appends += [
-                    partial(merged.append_relation, relation)
-                    for relation in store.relation_records()
-                ]
-                for append in appends:
-                    try:
-                        counts["links"] += int(append())
-                    except MiltonError:
-                        counts["conflicts"] += 1
+                appends = chain(
+                    (
+                        partial(merged.append_crosswalk, record)
+                        for record in store.crosswalk_records()
+                    ),
+                    (
+                        partial(merged.append_relation, record)
+                        for record in store.relation_records()
+                    ),
+                )
+                for batch in batched(appends, 4096):
+                    with merged.write_batch():
+                        for append in batch:
+                            try:
+                                counts["links"] += int(append())
+                            except MiltonError:
+                                counts["conflicts"] += 1
             merge[host] = cast(JsonValue, counts)
     snapshot = build_snapshot(staging, since=since, prices=prices)
     for suffix in ("", "-wal"):
