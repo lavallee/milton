@@ -85,6 +85,63 @@ def test_resumed_terminal_receipts_and_legacy_ledger_keep_one_current_outcome(
         assert tuple(store.events()) == events
 
 
+def test_fab_current_outcome_follows_latest_explicit_delivery(tmp_path: Path) -> None:
+    base = {"job_id": JOB, "attempt_idx": 0, "attempt_id": ATTEMPT}
+    _write_receipt(
+        tmp_path,
+        "delivery-outcome.json",
+        {
+            **base,
+            "kind": "delivery_outcome",
+            "receipt_id": "held",
+            "occurred_at": "2026-01-01T10:00:00Z",
+            "outcome": {"status": "escalated"},
+        },
+    )
+    _write_receipt(
+        tmp_path,
+        "job-outcome-attempt-1.json",
+        {
+            **base,
+            "attempt_idx": 1,
+            "attempt_id": f"{JOB}:attempt:1",
+            "kind": "job_outcome",
+            "receipt_id": "resumed",
+            "occurred_at": "2026-01-01T10:02:00Z",
+            "outcome": {"status": "succeeded"},
+        },
+    )
+    with MiltonStore(tmp_path / "events.db") as store:
+        ingestor = Ingestor(store)
+        roots = {"fab": [tmp_path]}
+        ingestor.run([FabAdapter()], roots=roots)
+        [current] = _outcome_candidates(tuple(store.events()), {"fab.job"})
+        assert current.status == "failed"
+
+        _write_receipt(
+            tmp_path,
+            "delivery-outcome-0123456789abcdef.json",
+            {
+                **base,
+                "attempt_idx": 1,
+                "attempt_id": f"{JOB}:attempt:1",
+                "kind": "delivery_outcome",
+                "receipt_id": "accepted",
+                "occurred_at": "2026-01-01T10:03:00Z",
+                "outcome": {"status": "done"},
+            },
+        )
+        ingestor.run([FabAdapter()], roots=roots)
+        events = tuple(store.events())
+        assert len(events) == 3
+        [current] = _outcome_candidates(events, {"fab.job"})
+        assert current.status == "succeeded"
+        assert any(
+            e.event_id == current.event_id and e.attributes["receipt_id"] == "accepted"
+            for e in events
+        )
+
+
 def test_invalid_identity_preserves_valid_ledger_evidence(tmp_path: Path) -> None:
     timestamp = "2026-09-17T10:00:00Z"
     valid = {"ts": timestamp, "job_id": JOB, "event": "submitted"}
