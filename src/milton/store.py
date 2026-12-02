@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+import errno
 import json
+import platform
 import shutil
 import sqlite3
+import sys
 import tempfile
 from collections import deque
 from collections.abc import Iterable, Iterator
@@ -173,6 +176,29 @@ _REFERENCE_EVENT_MAP: dict[str, tuple[str, EventKind]] = {
 }
 
 
+def _copy_snapshot_file(source: Path, destination: Path) -> None:
+    if sys.platform == "linux":
+        import fcntl
+
+        clone = getattr(fcntl, "FICLONE", None)
+        if clone is None and platform.machine() in {"x86_64", "aarch64"}:
+            clone = 0x40049409  # Linux FICLONE (_IOW(0x94, 9, int)).
+        if clone is None:
+            shutil.copyfile(source, destination)
+            return
+
+        try:
+            with source.open("rb") as original, destination.open("wb") as snapshot:
+                fcntl.ioctl(snapshot.fileno(), clone, original.fileno())
+            return
+        except OSError as error:
+            # Cross-volume copies and filesystems without reflinks use the
+            # same independent byte copy as other platforms.
+            if error.errno not in {errno.EXDEV, errno.EINVAL, errno.ENOTTY, errno.EOPNOTSUPP}:
+                raise
+    shutil.copyfile(source, destination)
+
+
 class MiltonStore:
     """Transactional local index; adapters can ingest independently and idempotently."""
 
@@ -202,11 +228,11 @@ class MiltonStore:
         self._read_snapshot = snapshot
         snapshot_path = Path(snapshot.name) / "events.db"
         try:
-            shutil.copyfile(self.path, snapshot_path)
+            _copy_snapshot_file(self.path, snapshot_path)
             for suffix in ("-wal", "-shm", "-journal"):
                 source_sidecar = Path(f"{self.path}{suffix}")
                 if source_sidecar.is_file():
-                    shutil.copyfile(source_sidecar, Path(f"{snapshot_path}{suffix}"))
+                    _copy_snapshot_file(source_sidecar, Path(f"{snapshot_path}{suffix}"))
             return sqlite3.connect(snapshot_path)
         except Exception:
             snapshot.cleanup()
