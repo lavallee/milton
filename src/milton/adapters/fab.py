@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import Iterator, Sequence
 from datetime import UTC, datetime
 from decimal import Decimal, InvalidOperation
@@ -50,6 +51,7 @@ _TRANSCRIPT_NAMESPACES = {
 }
 _RECEIPT_SCHEMA = "fab.execution-receipt/v1"
 _RESUMED_OUTCOME_PREFIX = "job-outcome-attempt-"
+_DELIVERY_REVISION = re.compile(r"delivery-outcome-([0-9a-f]{16})\.json")
 
 
 class FabAdapter:
@@ -345,10 +347,14 @@ def _receipt_header(raw: object) -> tuple[str, str, str, datetime]:
 
 
 def _validate_outcome_path(path: Path, raw: dict[str, object], job_id: str, kind: str) -> None:
-    if kind != "job_outcome":
+    if kind not in {"job_outcome", "delivery_outcome"}:
         return
     if path.parent.parent.name != job_id:
         raise ValueError("Fab job outcome does not match its job directory")
+    if kind == "delivery_outcome":
+        if path.name != "delivery-outcome.json" and _DELIVERY_REVISION.fullmatch(path.name) is None:
+            raise ValueError("invalid Fab delivery outcome revision")
+        return
     if not path.name.startswith(_RESUMED_OUTCOME_PREFIX):
         return
     index = _integer(raw.get("attempt_idx"))
@@ -516,6 +522,10 @@ def _read_execution_receipt(
             native_id = f"{kind}:{job_id}"
             if kind == "job_outcome" and source.name.startswith(_RESUMED_OUTCOME_PREFIX):
                 native_id = f"{native_id}:attempt:{receipt['attempt_idx']}"
+            if kind == "delivery_outcome" and (
+                revision := _DELIVERY_REVISION.fullmatch(source.name)
+            ):
+                native_id = f"{native_id}:revision:{revision.group(1)}"
             event = NormalizedEvent.create(
                 source=SourceRef("fab", native_id, str(source)),
                 occurred_at=timestamp,
