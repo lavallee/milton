@@ -2,10 +2,8 @@
 
 Each host scans its own exhaust with its own Milton, under the default
 metadata content policy, so raw transcript bodies never leave the host. The
-collector copies back only the normalized store, then computes one snapshot
-per host with the collector's projections. Hosts are never merged into one
-store: each keeps its own coverage declaration, and fleet totals are labeled
-as sums of host projections.
+collector copies back only the normalized store, then computes per-host
+snapshots and a derived fleet snapshot for cross-host joins.
 """
 
 from __future__ import annotations
@@ -20,14 +18,14 @@ import subprocess
 import tomllib
 from collections.abc import Callable, Sequence
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from functools import partial
 from pathlib import Path
 from typing import cast
 
-from milton.errors import MiltonError
-from milton.model import JsonValue, format_datetime, utc_now
+from milton.errors import MiltonError, RecordConflictError
+from milton.model import JsonValue, NormalizedEvent, format_datetime, utc_now
 from milton.pricing import PriceTable, build_notional_summary
 from milton.store import MiltonStore
 
@@ -320,6 +318,18 @@ def build_snapshot(
     }
 
 
+def _george_location_replay(store: MiltonStore, event: NormalizedEvent) -> bool:
+    if event.source.adapter != "george":
+        return False
+    existing = store.get_event(event.event_id)
+    if existing is None:
+        return False
+    # Across hosts the same George feed can be read from different paths.
+    # Keep the first copy and compare every other event field as before.
+    relocated = replace(event, source=replace(event.source, location=existing.source.location))
+    return relocated == existing
+
+
 def merge_fleet(
     out_dir: Path,
     hosts: Sequence[str],
@@ -354,6 +364,12 @@ def merge_fleet(
                     for event in store.events():
                         try:
                             inserted = merged.append_event(event)
+                        except RecordConflictError:
+                            if _george_location_replay(merged, event):
+                                counts["duplicates"] += 1
+                            else:
+                                counts["conflicts"] += 1
+                            continue
                         except MiltonError:
                             counts["conflicts"] += 1
                             continue
