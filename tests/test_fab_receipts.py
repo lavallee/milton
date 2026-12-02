@@ -37,7 +37,7 @@ def test_resumed_terminal_receipts_and_legacy_ledger_keep_one_current_outcome(
         "attempt_idx": 0,
         "attempt_id": ATTEMPT,
         "receipt_id": "escalated",
-        "occurred_at": "2026-12-01T16:06:36.676686Z",
+        "occurred_at": "2026-01-01T10:00:00.010000Z",
         "outcome": {"status": "escalated"},
     }
     _write_receipt(tmp_path, "job-outcome.json", base)
@@ -45,9 +45,9 @@ def test_resumed_terminal_receipts_and_legacy_ledger_keep_one_current_outcome(
         "\n".join(
             json.dumps({"job_id": JOB, "event": "status_changed", "ts": t, "to": status})
             for t, status in (
-                ("2026-12-01T16:06:36.667653Z", "escalated"),
-                ("2026-12-01T16:07:29.605784Z", "waiting"),
-                ("2026-12-01T16:21:58.209570Z", "succeeded"),
+                ("2026-01-01T10:00:00Z", "escalated"),
+                ("2026-01-01T10:01:00Z", "waiting"),
+                ("2026-01-01T10:05:00Z", "succeeded"),
             )
         )
         + "\n"
@@ -65,7 +65,7 @@ def test_resumed_terminal_receipts_and_legacy_ledger_keep_one_current_outcome(
             **base,
             "attempt_idx": 1,
             "attempt_id": f"{JOB}:attempt:1",
-            "occurred_at": "2026-12-01T16:21:58.219570Z",
+            "occurred_at": "2026-01-01T10:05:00.010000Z",
             "outcome": {"status": "succeeded"},
             "receipt_id": "recovered",
         }
