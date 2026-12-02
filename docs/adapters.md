@@ -70,6 +70,10 @@ most important known limits are:
   session ids honestly. Current jobs expose deterministic attempt correlation,
   source/commission custody, terminal semantics, verifier and artifact ids,
   and non-counting rollups with named child accounting keys.
+  Resumed attempts and revised delivery decisions retain distinct receipts.
+  When a delivery decision exists, the current Fab job projection follows
+  its latest delivery decision. Jobs with only harness evidence follow
+  their latest terminal observation.
 - George provides explicit entry links and lifecycle outcomes. It does not yet
   provide the finding intake/disposition receipt needed to derive Milton's
   `acted_on` state. Existing gate rows also provide no consultation-read

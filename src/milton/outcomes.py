@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections import deque
 from collections.abc import Iterable
 from dataclasses import dataclass
+from datetime import datetime
 from decimal import Decimal
 from enum import StrEnum
 from itertools import chain
@@ -519,7 +520,7 @@ def _record(
 def _outcome_candidates(
     events: tuple[NormalizedEvent, ...], allowed_types: set[str]
 ) -> tuple[OutcomeCandidate, ...]:
-    current: dict[tuple[str, TypedRef], tuple[NormalizedEvent, OutcomeCandidate]] = {}
+    current: dict[tuple[str, TypedRef], tuple[tuple[bool, datetime, str], OutcomeCandidate]] = {}
     for event in events:
         payload = event.payload
         if not isinstance(payload, OutcomePayload):
@@ -536,12 +537,17 @@ def _outcome_candidates(
             occurred_at=event.occurred_at.isoformat(),
         )
         key = (outcome_type, reference)
+        # A successful harness rerun does not supersede a delivery decision.
+        delivery = (
+            outcome_type == "fab.job"
+            and event.source.adapter == "fab"
+            and event.attributes.get("receipt_kind") == "delivery_outcome"
+            and event.attributes.get("semantic") is True
+        )
+        priority = (delivery, event.occurred_at, event.event_id)
         previous = current.get(key)
-        if previous is None or (event.occurred_at, event.event_id) > (
-            previous[0].occurred_at,
-            previous[0].event_id,
-        ):
-            current[key] = (event, candidate)
+        if previous is None or priority > previous[0]:
+            current[key] = (priority, candidate)
     return tuple(
         item[1]
         for item in sorted(
