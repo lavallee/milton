@@ -7,6 +7,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from decimal import Decimal
 from enum import StrEnum
+from itertools import chain
 
 from milton.accounting import AccountingProjection, build_accounting, select_cost_events
 from milton.crosswalk import CrosswalkRecord
@@ -327,10 +328,13 @@ def build_outcome_attribution(
         raise ValidationError(f"unsupported outcome types: {sorted(unknown_types)}")
 
     candidates = _outcome_candidates(all_events, set(allowed_types))
+    candidates_by_reference: dict[TypedRef, list[OutcomeCandidate]] = {}
+    for candidate in candidates:
+        candidates_by_reference.setdefault(candidate.reference, []).append(candidate)
     current_relations = tuple(relations)
     graph = _build_graph(tuple(crosswalks), current_relations, all_events)
     barnowl_receipt_walks = _barnowl_receipt_walks(current_relations)
-    distance = _distance_to_targets(graph, (candidate.reference for candidate in candidates))
+    distance = _distance_to_targets(graph, candidates_by_reference)
     records: list[OutcomeAttributionRecord] = []
     for cost in sorted(selected_costs, key=lambda item: (item.occurred_at, item.event_id)):
         roots, lineage_event_ids = _cost_roots(cost, by_id)
@@ -339,7 +343,7 @@ def build_outcome_attribution(
                 cost,
                 roots,
                 lineage_event_ids,
-                candidates,
+                candidates_by_reference,
                 graph,
                 exact_somm_call_root=_exact_somm_call_root(cost, by_id),
                 barnowl_receipt_walks=barnowl_receipt_walks,
@@ -377,11 +381,11 @@ def _attribute_cost(
     cost: NormalizedEvent,
     roots: tuple[TypedRef, ...],
     lineage_event_ids: tuple[str, ...],
-    candidates: tuple[OutcomeCandidate, ...],
+    candidates_by_reference: dict[TypedRef, list[OutcomeCandidate]],
     graph: dict[TypedRef, tuple[_Edge, ...]],
     *,
     exact_somm_call_root: TypedRef | None,
-    barnowl_receipt_walks: dict[tuple[TypedRef, TypedRef], tuple[_Walk, ...]],
+    barnowl_receipt_walks: dict[TypedRef, dict[TypedRef, tuple[_Walk, ...]]],
     max_depth: int,
     distance: dict[TypedRef, int] | None = None,
 ) -> OutcomeAttributionRecord:
@@ -396,15 +400,21 @@ def _attribute_cost(
         )
 
     walks = _walk_graph(roots, graph, max_depth=max_depth, distance=distance)
+    receipt_walks = (
+        barnowl_receipt_walks.get(exact_somm_call_root, {}) if exact_somm_call_root else {}
+    )
+    reached = {reference for reference, _ in walks}
+    reached.update(receipt_walks)
+    candidates = chain.from_iterable(
+        candidates_by_reference[reference]
+        for reference in reached
+        if reference in candidates_by_reference
+    )
     candidate_paths: list[CandidatePath] = []
     for candidate in candidates:
         relation_walk: _Walk | None
         if candidate.outcome_type == "barnowl.research-outcome":
-            relation_walk = _exact_barnowl_receipt_walk(
-                exact_somm_call_root,
-                candidate,
-                barnowl_receipt_walks,
-            )
+            relation_walk = _exact_barnowl_receipt_walk(candidate, receipt_walks)
         else:
             relation_walk = walks.get((candidate.reference, True))
         association_walk = walks.get((candidate.reference, False))
@@ -725,10 +735,10 @@ def _relation_supports_attribution(relation: RelationRecord) -> bool:
 
 def _barnowl_receipt_walks(
     relations: tuple[RelationRecord, ...],
-) -> dict[tuple[TypedRef, TypedRef], tuple[_Walk, ...]]:
+) -> dict[TypedRef, dict[TypedRef, tuple[_Walk, ...]]]:
     """Index only direct, receipt-authored Somm call -> Barnowl outcome edges."""
 
-    indexed: dict[tuple[TypedRef, TypedRef], list[_Walk]] = {}
+    indexed: dict[TypedRef, dict[TypedRef, list[_Walk]]] = {}
     for relation in relations:
         if not (
             relation.predicate is RelationKind.PRODUCED
@@ -747,31 +757,31 @@ def _barnowl_receipt_walks(
             "forward",
             relation.evidence_event_ids,
         )
-        indexed.setdefault((relation.subject, relation.object), []).append(
+        indexed.setdefault(relation.subject, {}).setdefault(relation.object, []).append(
             _Walk((relation.subject, relation.object), (step,), True)
         )
     return {
-        endpoints: tuple(
-            sorted(
-                walks,
-                key=lambda walk: (
-                    walk.steps[0].edge_id,
-                    walk.steps[0].revision_id or "",
-                ),
+        subject: {
+            endpoint: tuple(
+                sorted(
+                    walks,
+                    key=lambda walk: (
+                        walk.steps[0].edge_id,
+                        walk.steps[0].revision_id or "",
+                    ),
+                )
             )
-        )
-        for endpoints, walks in indexed.items()
+            for endpoint, walks in by_endpoint.items()
+        }
+        for subject, by_endpoint in indexed.items()
     }
 
 
 def _exact_barnowl_receipt_walk(
-    exact_somm_call_root: TypedRef | None,
     candidate: OutcomeCandidate,
-    receipt_walks: dict[tuple[TypedRef, TypedRef], tuple[_Walk, ...]],
+    receipt_walks: dict[TypedRef, tuple[_Walk, ...]],
 ) -> _Walk | None:
-    if exact_somm_call_root is None:
-        return None
-    for walk in receipt_walks.get((exact_somm_call_root, candidate.reference), ()):
+    for walk in receipt_walks.get(candidate.reference, ()):
         if candidate.event_id in walk.steps[0].evidence_event_ids:
             return walk
     return None
