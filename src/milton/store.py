@@ -452,8 +452,24 @@ class MiltonStore:
         (``kind=notional``) and attributed alongside priced observations.
         """
 
-        window_events = tuple(self.events(since=since, until=until))
-        cost_event_ids = {event.event_id for event in window_events if event.kind is EventKind.COST}
+        # Only selected cost IDs are needed here. The graph below still uses
+        # events outside the accounting window to follow exact outcome paths.
+        clauses = ["kind = ?"]
+        parameters = [EventKind.COST.value]
+        if since is not None:
+            clauses.append("occurred_at >= ?")
+            parameters.append(since)
+        if until is not None:
+            clauses.append("occurred_at < ?")
+            parameters.append(until)
+        where = " AND ".join(clauses)
+        cost_event_ids = {
+            row["event_id"]
+            for row in self._connection.execute(
+                f"SELECT event_id FROM events WHERE {where}",  # noqa: S608
+                parameters,
+            )
+        }
         coverage: dict[str, JsonValue] = {
             name: summary.to_dict() for name, summary in sorted(self.source_coverage().items())
         }
