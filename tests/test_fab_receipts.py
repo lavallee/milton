@@ -10,7 +10,7 @@ from milton.adapters import FabAdapter, SommAdapter
 from milton.crosswalk import ExternalIdentity
 from milton.ingest import Ingestor
 from milton.model import CostObservationRole, CostPayload
-from milton.outcomes import AttributionState
+from milton.outcomes import AttributionState, _outcome_candidates
 from milton.relations import TypedRef
 from milton.store import MiltonStore
 
@@ -26,6 +26,63 @@ def _write_receipt(root: Path, name: str, body: dict[str, object]) -> None:
     path = root / "jobs" / JOB / "receipts" / name
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps({"schema": SCHEMA, **body}, indent=2, sort_keys=True))
+
+
+def test_resumed_terminal_receipts_and_legacy_ledger_keep_one_current_outcome(
+    tmp_path: Path,
+) -> None:
+    base = {
+        "kind": "job_outcome",
+        "job_id": JOB,
+        "attempt_idx": 0,
+        "attempt_id": ATTEMPT,
+        "receipt_id": "escalated",
+        "occurred_at": "2026-12-01T16:06:36.676686Z",
+        "outcome": {"status": "escalated"},
+    }
+    _write_receipt(tmp_path, "job-outcome.json", base)
+    (tmp_path / "ledger.jsonl").write_text(
+        "\n".join(
+            json.dumps({"job_id": JOB, "event": "status_changed", "ts": t, "to": status})
+            for t, status in (
+                ("2026-12-01T16:06:36.667653Z", "escalated"),
+                ("2026-12-01T16:07:29.605784Z", "waiting"),
+                ("2026-12-01T16:21:58.209570Z", "succeeded"),
+            )
+        )
+        + "\n"
+    )
+    with MiltonStore(tmp_path / "events.db") as store:
+        ingestor = Ingestor(store)
+        ingestor.run([FabAdapter()], roots={"fab": [tmp_path]})
+        original, recovered = store.events()
+        assert original.attributes["receipt_id"] == "escalated"
+        assert recovered.attributes["native_status"] == "succeeded"
+        [current] = _outcome_candidates(tuple(store.events()), {"fab.job"})
+        assert current.status == "succeeded"
+
+        revised = {
+            **base,
+            "attempt_idx": 1,
+            "attempt_id": f"{JOB}:attempt:1",
+            "occurred_at": "2026-12-01T16:21:58.219570Z",
+            "outcome": {"status": "succeeded"},
+            "receipt_id": "recovered",
+        }
+        _write_receipt(tmp_path, "job-outcome-attempt-1.json", revised)
+        _write_receipt(tmp_path, "job-outcome-attempt-2.json", revised)
+        ingestor.run([FabAdapter()], roots={"fab": [tmp_path]})
+        events = tuple(store.events())
+        assert len(events) == 3
+        [current] = _outcome_candidates(events, {"fab.job"})
+        assert current.status == "succeeded"
+        assert current.reference == TypedRef("fab.job", JOB)
+        assert any(
+            e.event_id == current.event_id and e.attributes["receipt_id"] == "recovered"
+            for e in events
+        )
+        ingestor.run([FabAdapter()], roots={"fab": [tmp_path]})
+        assert tuple(store.events()) == events
 
 
 def test_invalid_identity_preserves_valid_ledger_evidence(tmp_path: Path) -> None:
