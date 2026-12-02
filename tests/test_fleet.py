@@ -6,6 +6,8 @@ import threading
 import urllib.error
 import urllib.request
 from collections.abc import Iterator, Sequence
+from dataclasses import replace
+from datetime import UTC, datetime
 from http.server import ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
@@ -19,10 +21,13 @@ from milton.fleet import (
     FleetHost,
     collect_fleet,
     load_fleet_config,
+    merge_fleet,
     read_index,
     scan_script,
 )
+from milton.model import NormalizedEvent, OutcomePayload, OutcomeStatus, SourceRef
 from milton.serve import fleet_summary, make_handler
+from milton.store import MiltonStore
 
 FIXTURES = Path(__file__).parent / "fixtures"
 
@@ -35,6 +40,28 @@ def _manifest(tmp_path: Path, body: str) -> Path:
     path = tmp_path / "hosts.toml"
     path.write_text(body, encoding="utf-8")
     return path
+
+
+def test_fleet_counts_george_location_replays_but_keeps_payload_conflicts(tmp_path: Path) -> None:
+    now = datetime(2026, 1, 1, tzinfo=UTC)
+    event = NormalizedEvent.create(
+        source=SourceRef("george", "same-entry", "/first/ledger"),
+        occurred_at=now,
+        recorded_at=now,
+        payload=OutcomePayload("george.done", OutcomeStatus.SUCCEEDED, None),
+    )
+    moved = replace(event, source=replace(event.source, location="/second/ledger"))
+    contradicted = replace(moved, payload=OutcomePayload("george.done", OutcomeStatus.FAILED, None))
+    for name, observation in (("first", event), ("second", moved), ("third", contradicted)):
+        with MiltonStore(tmp_path / name / "events.db") as store:
+            store.append_event(observation)
+
+    snapshot = _plain(merge_fleet(tmp_path, ("first", "second", "third"), since=None))
+    assert snapshot["merge"]["second"]["duplicates"] == 1
+    assert snapshot["merge"]["second"]["conflicts"] == 0
+    assert snapshot["merge"]["third"]["conflicts"] == 1
+    with MiltonStore(tmp_path / "_fleet" / "events.db", read_only=True) as store:
+        assert store.get_event(event.event_id) == event
 
 
 def test_manifest_defaults_and_host_overrides(tmp_path: Path) -> None:
