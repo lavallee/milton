@@ -211,7 +211,7 @@ def _copy_snapshot_file(source: Path, destination: Path) -> None:
 
 
 def _is_hermes_observation_revision(previous: NormalizedEvent, event: NormalizedEvent) -> bool:
-    if event.source.adapter != "hermes":
+    if event.source.adapter != "hermes" or previous.kind != event.kind:
         return False
     # Indexed coordinates and the source location must remain unchanged.
     if (
@@ -223,7 +223,8 @@ def _is_hermes_observation_revision(previous: NormalizedEvent, event: Normalized
         return False
     old, new = previous.payload, event.payload
     if isinstance(old, SessionPayload) and isinstance(new, SessionPayload):
-        if replace(old, status=new.status) != new or previous.coverage != event.coverage:
+        expected_coverage = previous.coverage | {"status": event.coverage["status"]}
+        if replace(old, status=new.status) != new or expected_coverage != event.coverage:
             return False
         mutable = {"ended_at", "title_sha256", "title_chars", "billing_mode"}
     elif isinstance(old, CostPayload) and isinstance(new, CostPayload):
