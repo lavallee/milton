@@ -276,3 +276,46 @@ def test_ingest_batches_preserve_prefix_and_retry_while_other_sources_continue(
         assert second.sources_failed == 1 and second.sources_unchanged == 1
         assert second.events_inserted == 0
         assert second.replayed == (0 if failure == "open" else 258)
+
+
+@pytest.mark.parametrize(("size", "committed"), [(0, 0), (2, 0), (256, 256), (258, 256)])
+def test_successful_checkpoint_failure_rolls_back_the_final_batch(
+    tmp_path: Path, size: int, committed: int
+) -> None:
+    class FixedSource(PiAdapter):
+        def read(
+            self,
+            source: Path,
+            *,
+            content_policy: ContentPolicy = ContentPolicy.METADATA,
+            since: datetime | None = None,
+            until: datetime | None = None,
+        ) -> SourceRead:
+            return SourceRead((cost_event(str(index)) for index in range(size)), ReadStats())
+
+    source = tmp_path / "a.jsonl"
+    source.touch()
+    roots = {"pi": [tmp_path]}
+    with MiltonStore(tmp_path / "store.db") as store:
+        store._connection.execute(
+            """
+            CREATE TEMP TRIGGER reject_success BEFORE INSERT ON adapter_sources
+            WHEN NEW.status = 'ok'
+            BEGIN
+                SELECT RAISE(ABORT, 'injected checkpoint failure');
+            END
+            """
+        )
+        ingestor = Ingestor(store)
+        first = ingestor.run([FixedSource()], roots=roots).adapters[0]
+        assert first.sources_failed == 1 and first.sources_read == 0
+        assert first.events_inserted == len(list(store.events())) == committed
+        assert store.source_fingerprint("pi", str(source)) is None
+
+        store._connection.execute("DROP TRIGGER reject_success")
+        second = ingestor.run([FixedSource()], roots=roots).adapters[0]
+        assert second.sources_read == 1 and second.sources_failed == 0
+        assert second.replayed == committed
+        assert second.events_inserted == size - committed
+        assert len(list(store.events())) == size
+        assert ingestor.run([FixedSource()], roots=roots).adapters[0].sources_unchanged == 1

@@ -241,17 +241,20 @@ class Ingestor:
         until: datetime | None,
         checkpoint: Callable[[], None] | None = None,
     ) -> None:
+        appending_records = False
         try:
             with self.store.write_batch():
                 delta = AdapterIngestSummary(summary.adapter)
+                appending_records = True
                 for record in records:
                     self._append_record(record, delta, until)
+                appending_records = False
                 if checkpoint is not None:
                     checkpoint()
         except Exception:
-            # Rollback was atomic. Reapply individually to keep the same
-            # valid prefix and precise first failure as a one-row-at-a-time scan.
-            if len(records) <= 1:
+            # Only a record error calls for finding and preserving a valid
+            # prefix. A failed checkpoint or commit must keep the batch rolled back.
+            if not appending_records or len(records) <= 1:
                 raise
             for record in records:
                 self._append_record(record, summary, until)
