@@ -151,16 +151,13 @@ class ClaudeCodeAdapter:
                         stats.skipped_records += 1
                         continue
 
-                    if since is not None and timestamp < since:
-                        stats.skipped_records += 1
-                        continue
-
                     record_type = raw.get("type")
                     message = raw.get("message")
                     if not isinstance(message, dict):
                         stats.skipped_records += 1
                         continue
                     content = message.get("content")
+                    before_window = since is not None and timestamp < since
 
                     if record_type == "assistant":
                         message_id = (
@@ -168,8 +165,11 @@ class ClaudeCodeAdapter:
                             or string_or_none(raw.get("requestId"))
                             or f"{session_native_id}:line:{line_number}"
                         )
-                        if message_id not in seen_model_messages:
-                            seen_model_messages.add(message_id)
+                        # Identify the first chunk before applying the time window.
+                        # Otherwise a later chunk can replay the same call at a new time.
+                        first_chunk = message_id not in seen_model_messages
+                        seen_model_messages.add(message_id)
+                        if first_chunk and not before_window:
                             model = string_or_none(message.get("model"))
                             stop_reason = string_or_none(message.get("stop_reason"))
                             request_id = string_or_none(raw.get("requestId"))
@@ -230,6 +230,10 @@ class ClaudeCodeAdapter:
                                 )
                                 stats.emitted_records += 1
                                 yield cost_event
+
+                    if before_window:
+                        stats.skipped_records += 1
+                        continue
 
                     text = _text_content(content)
                     if text:
