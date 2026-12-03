@@ -118,6 +118,8 @@ def _parser() -> argparse.ArgumentParser:
     chip.add_argument("--somm-ledger", type=Path, required=True)
     chip.add_argument("--socket", required=True)
     chip.add_argument("--project", required=True, help="exact Somm project")
+    chip.add_argument("--since", help="inclusive ISO8601 receipt completion time")
+    chip.add_argument("--until", help="exclusive ISO8601 receipt completion time")
     barnowl_effectiveness = effectiveness_commands.add_parser(
         "barnowl", help="project Barnowl raw yields and standardized semantic follow-up"
     )
@@ -481,6 +483,10 @@ def main(argv: Sequence[str] | None = None) -> int:
             return 0
 
         if args.command == "effectiveness" and args.effectiveness_command == "chipsocket":
+            since = _parse_timestamp(args.since, "--since")
+            until = _parse_timestamp(args.until, "--until")
+            if since is not None and until is not None and since >= until:
+                raise MiltonError("--since must be earlier than --until")
             print(
                 canonical_json(
                     chip_effort(
@@ -488,6 +494,8 @@ def main(argv: Sequence[str] | None = None) -> int:
                         args.somm_ledger,
                         socket=args.socket,
                         project=args.project,
+                        since=since,
+                        until=until,
                     )
                 )
             )

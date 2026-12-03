@@ -10,6 +10,7 @@ from collections import Counter, defaultdict
 from collections.abc import Sequence
 from contextlib import closing
 from dataclasses import dataclass
+from datetime import datetime
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
@@ -36,10 +37,16 @@ def chip_effort(
     *,
     socket: str,
     project: str,
+    since: datetime | None = None,
+    until: datetime | None = None,
 ) -> dict[str, JsonValue]:
     coverage: Counter[str] = Counter()
     terminals: Counter[str] = Counter()
     model_routes: Counter[str] = Counter()
+    answering_members: Counter[str] = Counter()
+    shadow_outcomes_by_answering_member: dict[str, dict[str, Counter[str]]] = defaultdict(
+        lambda: defaultdict(Counter)
+    )
     member_outcomes: dict[str, dict[str, Counter[str]]] = {
         "attempts": defaultdict(Counter),
         "shadows": defaultdict(Counter),
@@ -64,6 +71,16 @@ def chip_effort(
                 ):
                     coverage["out_of_scope_receipts"] += 1
                     continue
+                if since is not None or until is not None:
+                    ended_at = _ended_at(receipt)
+                    if ended_at is None:
+                        coverage["missing_or_invalid_end_time"] += 1
+                        continue
+                    if (since is not None and ended_at < since) or (
+                        until is not None and ended_at >= until
+                    ):
+                        coverage["outside_time_window"] += 1
+                        continue
                 run = _text(receipt.get("run"))
                 if not run:
                     coverage["missing_run"] += 1
@@ -73,6 +90,8 @@ def chip_effort(
                 seen.add(run)
                 terminal = _text(receipt.get("terminalReason")) or "unknown"
                 terminals[terminal] += 1
+                answering_member = _text(receipt.get("answeredBy")) or "unknown"
+                answering_members[answering_member] += 1
                 for lane, counts in member_outcomes.items():
                     entries = receipt.get(lane)
                     if isinstance(entries, list):
@@ -82,10 +101,15 @@ def chip_effort(
                                 and (member := _text(entry.get("member")))
                                 and member.startswith("model:")
                             ):
-                                counts[member][_text(entry.get("outcome")) or "unknown"] += 1
+                                outcome = _text(entry.get("outcome")) or "unknown"
+                                counts[member][outcome] += 1
+                                if lane == "shadows":
+                                    shadow_outcomes_by_answering_member[answering_member][member][
+                                        outcome
+                                    ] += 1
                 if receipt.get("semanticOutcome") != "answered" or terminal != "answered-by-model":
                     continue
-                model_routes[_text(receipt.get("answeredBy")) or "unknown"] += 1
+                model_routes[answering_member] += 1
                 winner = _winner(receipt)
                 if winner is not None:
                     winners[run] = winner
@@ -134,8 +158,17 @@ def chip_effort(
         "schema": SCHEMA,
         "socket": socket,
         "somm_project": project,
+        "receipt_end_time_window": {
+            "since_inclusive": since.isoformat() if since is not None else None,
+            "until_exclusive": until.isoformat() if until is not None else None,
+        },
         "receipt_counts": dict(terminals),
+        "answering_member_counts": dict(answering_members),
         "model_answer_routes": dict(model_routes),
+        "shadow_outcomes_by_answering_member": {
+            answer: {member: dict(states) for member, states in shadows.items()}
+            for answer, shadows in shadow_outcomes_by_answering_member.items()
+        },
         "model_member_outcomes": {
             lane: {member: dict(states) for member, states in counts.items()}
             for lane, counts in member_outcomes.items()
@@ -224,3 +257,15 @@ def _winner(receipt: dict[str, Any]) -> _Winner | None:
 
 def _text(value: object) -> str | None:
     return value if isinstance(value, str) and value else None
+
+
+def _ended_at(receipt: dict[str, Any]) -> datetime | None:
+    timing = receipt.get("timing")
+    value = _text(timing.get("endedAt")) if isinstance(timing, dict) else None
+    if value is None:
+        return None
+    try:
+        ended_at = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return ended_at if ended_at.tzinfo is not None else None

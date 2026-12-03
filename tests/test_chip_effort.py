@@ -86,3 +86,53 @@ def test_chipsocket_effort_requires_a_verified_winner_and_counts_its_retry_work(
     assert effort["winner_input_tokens"] == 20
     assert effort["p95_elapsed_ms"] == 200
     assert Decimal(effort["somm_recorded_usd_by_kind"]["notional"]) == Decimal("0.02")
+
+
+def test_chipsocket_effort_compares_completed_receipts_and_groups_shadows_by_answer(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    receipts = tmp_path / "receipts.jsonl"
+    ledger = tmp_path / "calls.sqlite"
+    with sqlite3.connect(ledger) as connection:
+        connection.execute("CREATE TABLE calls(id TEXT)")
+    base = {
+        "schema": "chip.socket-receipt/v0alpha1",
+        "socket": "gabe.same_event",
+        "terminalReason": "answered-by-code",
+        "shadows": [{"member": "model:jev", "outcome": "value"}],
+    }
+    rows = [
+        ("cache", "code:cache", "2026-12-03T00:00:00Z"),
+        ("rules", "code:cuts", "2026-12-02T19:59:59-05:00"),
+        ("cache", "code:cache", "2026-12-03T01:00:00Z"),
+        ("unknown-date", "code:cache", "2026-12-03T00:30:00"),
+    ]
+    with receipts.open("w") as stream:
+        for run, answer, ended_at in rows:
+            entry = {**base, "run": run, "answeredBy": answer, "timing": {"endedAt": ended_at}}
+            stream.write(json.dumps(entry) + "\n")
+    args = [
+        "effectiveness",
+        "chipsocket",
+        "--receipts",
+        str(receipts),
+        "--somm-ledger",
+        str(ledger),
+        "--socket",
+        "gabe.same_event",
+        "--project",
+        "gabe",
+        "--since",
+        "2026-12-03T00:00:00Z",
+        "--until",
+        "2026-12-03T01:00:00Z",
+    ]
+    assert main(args) == 0
+    report = json.loads(capsys.readouterr().out)
+    assert report["answering_member_counts"] == {"code:cache": 1, "code:cuts": 1}
+    assert report["coverage"]["outside_time_window"] == 1
+    assert report["coverage"]["missing_or_invalid_end_time"] == 1
+    assert report["shadow_outcomes_by_answering_member"] == {
+        "code:cache": {"model:jev": {"value": 1}},
+        "code:cuts": {"model:jev": {"value": 1}},
+    }
