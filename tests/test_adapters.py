@@ -1,4 +1,5 @@
 import json
+from datetime import UTC, datetime
 from pathlib import Path
 
 from milton.adapters import ClaudeCodeAdapter, CodexAdapter, ContentPolicy, built_in_adapters
@@ -190,6 +191,26 @@ def test_claude_adapter_deduplicates_streamed_message_usage() -> None:
     assert all(turn.content is None for turn in turns)
     assert tools[0].input is None
     assert tools[0].output is None
+
+
+def test_claude_rolling_cutoff_keeps_streamed_message_identity(tmp_path: Path) -> None:
+    adapter = ClaudeCodeAdapter()
+    source = FIXTURES / "claude_code" / "session-1.jsonl"
+    roots = {adapter.name: [source]}
+
+    with MiltonStore(tmp_path / "events.db") as store:
+        ingestor = Ingestor(store)
+        initial = ingestor.run([adapter], roots=roots).adapters[0]
+        assert initial.sources_failed == 0
+        assert initial.events_inserted > 0
+
+        # The first chunk is before the cutoff and two later chunks share its ID.
+        cutoff = datetime(2026, 7, 17, 14, 0, 2, tzinfo=UTC)
+        bounded = ingestor.run([adapter], roots=roots, since=cutoff, force=True).adapters[0]
+
+        assert bounded.sources_failed == 0
+        assert bounded.sources_read == 1
+        assert bounded.events_inserted == 0
 
 
 def test_adapter_discovery_accepts_a_file_or_tree() -> None:
