@@ -10,7 +10,7 @@ import sqlite3
 import sys
 import tempfile
 from collections import deque
-from collections.abc import Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from contextlib import contextmanager, nullcontext
 from dataclasses import replace
 from datetime import datetime
@@ -337,6 +337,20 @@ class MiltonStore:
         with self._connection:
             self._connection.execute("BEGIN IMMEDIATE")
             yield
+
+    def try_batch_record(self, append: Callable[[], None]) -> Exception | None:
+        """Roll back one failed record while leaving its containing batch open."""
+        if not self._connection.in_transaction:
+            raise RuntimeError("try_batch_record requires an open write batch")
+        failure = None
+        self._connection.execute("SAVEPOINT ingest_record")
+        try:
+            append()
+        except Exception as error:
+            self._connection.execute("ROLLBACK TO SAVEPOINT ingest_record")
+            failure = error
+        self._connection.execute("RELEASE SAVEPOINT ingest_record")
+        return failure
 
     def append_event(self, event: NormalizedEvent) -> bool:
         """Append an event, returning false for an exact idempotent replay."""

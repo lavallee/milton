@@ -1,3 +1,4 @@
+import sqlite3
 from collections.abc import Iterator
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
@@ -278,9 +279,23 @@ def test_ingest_batches_preserve_prefix_and_retry_while_other_sources_continue(
         assert second.replayed == (0 if failure == "open" else 258)
 
 
-@pytest.mark.parametrize(("size", "committed"), [(0, 0), (2, 0), (256, 256), (258, 256)])
+@pytest.mark.parametrize(
+    ("size", "committed", "append_fails_once"),
+    [
+        (0, 0, False),
+        (2, 0, False),
+        (256, 256, False),
+        (258, 256, False),
+        (2, 0, True),
+        (258, 256, True),
+    ],
+)
 def test_successful_checkpoint_failure_rolls_back_the_final_batch(
-    tmp_path: Path, size: int, committed: int
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    size: int,
+    committed: int,
+    append_fails_once: bool,
 ) -> None:
     class FixedSource(PiAdapter):
         def read(
@@ -297,6 +312,17 @@ def test_successful_checkpoint_failure_rolls_back_the_final_batch(
     source.touch()
     roots = {"pi": [tmp_path]}
     with MiltonStore(tmp_path / "store.db") as store:
+        append_event = store.append_event
+        injected = False
+
+        def append_with_transient_failure(event: NormalizedEvent) -> bool:
+            nonlocal injected
+            if append_fails_once and not injected and event.source.native_id == str(size - 1):
+                injected = True
+                raise sqlite3.OperationalError("injected one-shot append error")
+            return append_event(event)
+
+        monkeypatch.setattr(store, "append_event", append_with_transient_failure)
         store._connection.execute(
             """
             CREATE TEMP TRIGGER reject_success BEFORE INSERT ON adapter_sources
@@ -309,6 +335,7 @@ def test_successful_checkpoint_failure_rolls_back_the_final_batch(
         ingestor = Ingestor(store)
         first = ingestor.run([FixedSource()], roots=roots).adapters[0]
         assert first.sources_failed == 1 and first.sources_read == 0
+        assert injected == append_fails_once
         assert first.events_inserted == len(list(store.events())) == committed
         assert store.source_fingerprint("pi", str(source)) is None
 
@@ -319,3 +346,48 @@ def test_successful_checkpoint_failure_rolls_back_the_final_batch(
         assert second.events_inserted == size - committed
         assert len(list(store.events())) == size
         assert ingestor.run([FixedSource()], roots=roots).adapters[0].sources_unchanged == 1
+
+
+def test_final_batch_fallback_keeps_prefix_and_rolls_back_partial_record(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    class FixedSource(PiAdapter):
+        def read(
+            self,
+            source: Path,
+            *,
+            content_policy: ContentPolicy = ContentPolicy.METADATA,
+            since: datetime | None = None,
+            until: datetime | None = None,
+        ) -> SourceRead:
+            def records() -> Iterator[AdapterRecord]:
+                for index in range(258):
+                    assert not store._connection.in_transaction
+                    yield cost_event(str(index))
+
+            return SourceRead(records(), ReadStats())
+
+    source = tmp_path / "a.jsonl"
+    source.touch()
+    roots = {"pi": [tmp_path]}
+    with MiltonStore(tmp_path / "store.db") as store:
+        append_event = store.append_event
+
+        def append_with_persistent_failure(event: NormalizedEvent) -> bool:
+            inserted = append_event(event)
+            if event.source.native_id == "257":
+                raise sqlite3.OperationalError("injected failure after writing the final record")
+            return inserted
+
+        monkeypatch.setattr(store, "append_event", append_with_persistent_failure)
+        ingestor = Ingestor(store)
+        first = ingestor.run([FixedSource()], roots=roots).adapters[0]
+        assert first.sources_failed == 1
+        assert first.events_inserted == len(list(store.events())) == 257
+        assert store.source_fingerprint("pi", str(source)) is None
+
+        monkeypatch.setattr(store, "append_event", append_event)
+        second = ingestor.run([FixedSource()], roots=roots).adapters[0]
+        assert second.sources_read == 1 and second.events_inserted == 1
+        assert second.replayed == 257
+        assert len(list(store.events())) == 258

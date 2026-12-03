@@ -242,6 +242,7 @@ class Ingestor:
         checkpoint: Callable[[], None] | None = None,
     ) -> None:
         appending_records = False
+        record_failure = None
         try:
             with self.store.write_batch():
                 delta = AdapterIngestSummary(summary.adapter)
@@ -256,17 +257,30 @@ class Ingestor:
             # prefix. A failed checkpoint or commit must keep the batch rolled back.
             if not appending_records or len(records) <= 1:
                 raise
-            for record in records:
-                self._append_record(record, summary, until)
-            if checkpoint is not None:
-                checkpoint()
-            return
+            if checkpoint is None:
+                for record in records:
+                    self._append_record(record, summary, until)
+                return
+            # Keep recovered final records and the checkpoint in the same transaction.
+            # A persistent record error instead commits only the preceding valid records.
+            delta = AdapterIngestSummary(summary.adapter)
+            with self.store.write_batch():
+                for record in records:
+                    record_failure = self.store.try_batch_record(
+                        partial(self._append_record, record, delta, until)
+                    )
+                    if record_failure is not None:
+                        break
+                if record_failure is None:
+                    checkpoint()
         summary.events_inserted += delta.events_inserted
         summary.events_revised += delta.events_revised
         summary.crosswalks_inserted += delta.crosswalks_inserted
         summary.relations_inserted += delta.relations_inserted
         summary.replayed += delta.replayed
         summary.records_outside_window += delta.records_outside_window
+        if record_failure is not None:
+            raise record_failure
 
     def _append_record(
         self, record: AdapterRecord, summary: AdapterIngestSummary, until: datetime | None
