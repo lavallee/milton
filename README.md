@@ -155,7 +155,11 @@ The public library surface includes `NormalizedEvent`, its typed payloads,
 `MiltonStore`, `CrosswalkRecord`, `RelationRecord`, `TypedRef`,
 `FindingLedger`, and `build_activity`.
 Stable identifiers make ingestion idempotent, while conflicting reuse of an
-identifier fails closed.
+identifier fails closed. Hermes session lifecycle and cost observations can
+change in place at the source. During Hermes ingestion Milton stores the prior
+observation in the host store's `hermes_observation_history` table and updates
+the current observation under the same identifier. Report costs use the current
+cumulative amount and existing child references continue to resolve.
 
 ## Development
 
