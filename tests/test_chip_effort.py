@@ -111,6 +111,21 @@ def test_chipsocket_effort_compares_completed_receipts_and_groups_shadows_by_ans
         for run, answer, ended_at in rows:
             entry = {**base, "run": run, "answeredBy": answer, "timing": {"endedAt": ended_at}}
             stream.write(json.dumps(entry) + "\n")
+        cached = {
+            **base,
+            "run": "reused",
+            "answeredBy": "code:cache",
+            "timing": {"endedAt": "2026-12-03T00:30:00Z"},
+            "shadows": [
+                {
+                    "member": "model:jev",
+                    "outcome": "value",
+                    "costUsd": 0,
+                    "meta": {"cost_basis": "cached-shadow"},
+                }
+            ],
+        }
+        stream.write(json.dumps(cached) + "\n")
     args = [
         "effectiveness",
         "chipsocket",
@@ -129,10 +144,13 @@ def test_chipsocket_effort_compares_completed_receipts_and_groups_shadows_by_ans
     ]
     assert main(args) == 0
     report = json.loads(capsys.readouterr().out)
-    assert report["answering_member_counts"] == {"code:cache": 1, "code:cuts": 1}
+    assert report["answering_member_counts"] == {"code:cache": 2, "code:cuts": 1}
     assert report["coverage"]["outside_time_window"] == 1
     assert report["coverage"]["missing_or_invalid_end_time"] == 1
     assert report["shadow_outcomes_by_answering_member"] == {
-        "code:cache": {"model:jev": {"value": 1}},
+        "code:cache": {"model:jev": {"value": 2}},
         "code:cuts": {"model:jev": {"value": 1}},
+    }
+    assert report["cached_shadow_values_by_answering_member"] == {
+        "code:cache": {"model:jev": 1},
     }

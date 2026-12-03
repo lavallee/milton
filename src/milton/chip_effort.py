@@ -47,6 +47,7 @@ def chip_effort(
     shadow_outcomes_by_answering_member: dict[str, dict[str, Counter[str]]] = defaultdict(
         lambda: defaultdict(Counter)
     )
+    cached_shadow_values: dict[str, Counter[str]] = defaultdict(Counter)
     member_outcomes: dict[str, dict[str, Counter[str]]] = {
         "attempts": defaultdict(Counter),
         "shadows": defaultdict(Counter),
@@ -107,6 +108,13 @@ def chip_effort(
                                     shadow_outcomes_by_answering_member[answering_member][member][
                                         outcome
                                     ] += 1
+                                    meta = entry.get("meta")
+                                    if (
+                                        outcome == "value"
+                                        and isinstance(meta, dict)
+                                        and meta.get("cost_basis") == "cached-shadow"
+                                    ):
+                                        cached_shadow_values[answering_member][member] += 1
                 if receipt.get("semanticOutcome") != "answered" or terminal != "answered-by-model":
                     continue
                 model_routes[answering_member] += 1
@@ -168,6 +176,9 @@ def chip_effort(
         "shadow_outcomes_by_answering_member": {
             answer: {member: dict(states) for member, states in shadows.items()}
             for answer, shadows in shadow_outcomes_by_answering_member.items()
+        },
+        "cached_shadow_values_by_answering_member": {
+            answer: dict(members) for answer, members in cached_shadow_values.items()
         },
         "model_member_outcomes": {
             lane: {member: dict(states) for member, states in counts.items()}
