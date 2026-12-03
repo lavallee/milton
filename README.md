@@ -156,8 +156,10 @@ select monetary observations.
 
 For a decision workload, run
 `milton effectiveness chipsocket --receipts FILE --somm-ledger DB --socket ID --project PROJECT`.
-It counts primary and shadow member outcomes from the supplied receipts. A model
-answer contributes to model effort only when its winning call ID matches a
+It counts primary and shadow member outcomes by the member that answered.
+Cached model verdicts with a source-run reference are counted separately from
+answers missing a winning call ID. A model answer contributes to recorded call
+effort only when its winning call ID matches a
 successful production Somm call with the same socket-run correlation and exact
 project. The report counts all production calls under that verified run,
 including failed calls and warm-ups, and reports time to a socket answer.

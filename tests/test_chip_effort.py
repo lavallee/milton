@@ -27,7 +27,21 @@ def test_chipsocket_effort_requires_a_verified_winner_and_counts_its_retry_work(
             member: dict[str, object] = {"member": "model:judge", "outcome": "value"}
             if call:
                 member["meta"] = {"call_id": call, "model": "qwen"}
-            stream.write(json.dumps({**common, "run": run, "attempts": [member]}) + "\n")
+            attempts = [member]
+            if run == "linked":
+                attempts.insert(0, {"member": "model:jev", "outcome": "abstained"})
+            stream.write(json.dumps({**common, "run": run, "attempts": attempts}) + "\n")
+        for run, source_run in (("reused", "original"), ("self-source", "self-source")):
+            field = {
+                "member": "model:jev",
+                "outcome": "value",
+                "costUsd": 0,
+                "meta": {"cost_basis": "cached-decision", "source_run": source_run},
+            }
+            stream.write(
+                json.dumps({**common, "run": run, "answeredBy": "model:jev", "attempts": [field]})
+                + "\n"
+            )
         stream.write(
             json.dumps(
                 {
@@ -75,9 +89,15 @@ def test_chipsocket_effort_requires_a_verified_winner_and_counts_its_retry_work(
         == 0
     )
     report = json.loads(capsys.readouterr().out)
-    assert report["receipt_counts"] == {"answered-by-code": 1, "answered-by-model": 3}
+    assert report["receipt_counts"] == {"answered-by-code": 1, "answered-by-model": 5}
+    assert report["cached_model_answers_by_member"] == {"model:jev": 1}
+    assert report["attempt_outcomes_by_answering_member"] == {
+        "model:jev": {"model:jev": {"value": 2}},
+        "model:judge": {"model:judge": {"value": 3}, "model:jev": {"abstained": 1}},
+    }
     assert report["coverage"]["verified_model_answers"] == 1
-    assert report["coverage"]["without_winner_call_coordinate"] == 1
+    assert report["coverage"]["cached_model_answers"] == 1
+    assert report["coverage"]["without_winner_call_coordinate"] == 2
     assert report["coverage"]["unverified_winner"] == 1
     effort = report["verified_answers_only"]
     assert effort["call_outcomes"] == {"ok": 2, "timeout": 1}

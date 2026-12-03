@@ -25,7 +25,8 @@ RECEIPT_SCHEMA = "chip.socket-receipt/v0alpha1"
 
 @dataclass(frozen=True, slots=True)
 class _Winner:
-    call_id: str
+    call_id: str | None
+    cached: bool
     provider: str | None
     model: str | None
     elapsed_ms: float | None
@@ -44,9 +45,10 @@ def chip_effort(
     terminals: Counter[str] = Counter()
     model_routes: Counter[str] = Counter()
     answering_members: Counter[str] = Counter()
-    shadow_outcomes_by_answering_member: dict[str, dict[str, Counter[str]]] = defaultdict(
-        lambda: defaultdict(Counter)
-    )
+    outcomes_by_answering_member: dict[str, dict[str, dict[str, Counter[str]]]] = {
+        lane: defaultdict(lambda: defaultdict(Counter)) for lane in ("attempts", "shadows")
+    }
+    cached_model_answers: Counter[str] = Counter()
     cached_shadow_values: dict[str, Counter[str]] = defaultdict(Counter)
     member_outcomes: dict[str, dict[str, Counter[str]]] = {
         "attempts": defaultdict(Counter),
@@ -104,10 +106,10 @@ def chip_effort(
                             ):
                                 outcome = _text(entry.get("outcome")) or "unknown"
                                 counts[member][outcome] += 1
+                                outcomes_by_answering_member[lane][answering_member][member][
+                                    outcome
+                                ] += 1
                                 if lane == "shadows":
-                                    shadow_outcomes_by_answering_member[answering_member][member][
-                                        outcome
-                                    ] += 1
                                     meta = entry.get("meta")
                                     if (
                                         outcome == "value"
@@ -118,8 +120,12 @@ def chip_effort(
                 if receipt.get("semanticOutcome") != "answered" or terminal != "answered-by-model":
                     continue
                 model_routes[answering_member] += 1
-                winner = _winner(receipt)
-                if winner is not None:
+                winner = _winner(receipt, run)
+                if winner is None:
+                    continue
+                if winner.cached:
+                    cached_model_answers[answering_member] += 1
+                else:
                     winners[run] = winner
 
     try:
@@ -134,6 +140,7 @@ def chip_effort(
     recorded_cost: dict[str, Decimal] = defaultdict(Decimal)
     latencies: list[float] = []
     model_answers = sum(model_routes.values())
+    cached_answers = sum(cached_model_answers.values())
     joined = 0
     for run, winner in winners.items():
         rows = calls.get(run, [])
@@ -173,10 +180,14 @@ def chip_effort(
         "receipt_counts": dict(terminals),
         "answering_member_counts": dict(answering_members),
         "model_answer_routes": dict(model_routes),
-        "shadow_outcomes_by_answering_member": {
-            answer: {member: dict(states) for member, states in shadows.items()}
-            for answer, shadows in shadow_outcomes_by_answering_member.items()
+        **{
+            f"{label}_outcomes_by_answering_member": {
+                answer: {member: dict(states) for member, states in members.items()}
+                for answer, members in outcomes_by_answering_member[lane].items()
+            }
+            for label, lane in (("attempt", "attempts"), ("shadow", "shadows"))
         },
+        "cached_model_answers_by_member": dict(cached_model_answers),
         "cached_shadow_values_by_answering_member": {
             answer: dict(members) for answer, members in cached_shadow_values.items()
         },
@@ -187,7 +198,8 @@ def chip_effort(
         "coverage": {
             **coverage,
             "model_answers": model_answers,
-            "without_winner_call_coordinate": model_answers - len(winners),
+            "cached_model_answers": cached_answers,
+            "without_winner_call_coordinate": model_answers - len(winners) - cached_answers,
             "verified_model_answers": joined,
             "with_elapsed_ms": len(latencies),
         },
@@ -235,7 +247,7 @@ def _calls(
     return groups
 
 
-def _winner(receipt: dict[str, Any]) -> _Winner | None:
+def _winner(receipt: dict[str, Any], run: str) -> _Winner | None:
     winner = _text(receipt.get("answeredBy"))
     attempts = receipt.get("attempts")
     if winner is None or not isinstance(attempts, list):
@@ -249,12 +261,21 @@ def _winner(receipt: dict[str, Any]) -> _Winner | None:
     ]
     if len(matching) != 1 or not isinstance(meta := matching[0].get("meta"), dict):
         return None
-    if not (call_id := _text(meta.get("call_id"))):
+    call_id = _text(meta.get("call_id"))
+    source_run = _text(meta.get("source_run"))
+    cached = (
+        call_id is None
+        and meta.get("cost_basis") == "cached-decision"
+        and source_run is not None
+        and source_run != run
+    )
+    if call_id is None and not cached:
         return None
     timing = receipt.get("timing")
     elapsed_ms = timing.get("totalMs") if isinstance(timing, dict) else None
     return _Winner(
         call_id,
+        cached,
         _text(meta.get("provider")),
         _text(meta.get("model")),
         float(elapsed_ms)
