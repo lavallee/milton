@@ -10,6 +10,7 @@ from typing import cast
 
 from milton.adapters.base import AdapterRecord, ContentPolicy, ReadStats, SourceAdapter
 from milton.crosswalk import CrosswalkRecord
+from milton.errors import RecordConflictError
 from milton.model import JsonValue, NormalizedEvent, canonical_json, format_datetime, utc_now
 from milton.relations import RelationRecord
 from milton.store import MiltonStore
@@ -27,6 +28,7 @@ class AdapterIngestSummary:
     source_records: int = 0
     malformed_records: int = 0
     events_inserted: int = 0
+    events_revised: int = 0
     crosswalks_inserted: int = 0
     relations_inserted: int = 0
     replayed: int = 0
@@ -242,6 +244,7 @@ class Ingestor:
                 self._append_record(record, summary, until)
             return
         summary.events_inserted += delta.events_inserted
+        summary.events_revised += delta.events_revised
         summary.crosswalks_inserted += delta.crosswalks_inserted
         summary.relations_inserted += delta.relations_inserted
         summary.replayed += delta.replayed
@@ -257,7 +260,15 @@ class Ingestor:
             summary.records_outside_window += 1
             return
         if isinstance(record, NormalizedEvent):
-            inserted = self.store.append_event(record)
+            try:
+                inserted = self.store.append_event(record)
+            except RecordConflictError:
+                if summary.adapter != "hermes":
+                    raise
+                if self.store.revise_hermes_observation(record):
+                    summary.events_revised += 1
+                    return
+                inserted = False
             summary.events_inserted += inserted
         elif isinstance(record, CrosswalkRecord):
             inserted = self.store.append_crosswalk(record)

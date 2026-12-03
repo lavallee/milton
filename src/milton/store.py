@@ -12,6 +12,7 @@ import tempfile
 from collections import deque
 from collections.abc import Iterable, Iterator
 from contextlib import contextmanager, nullcontext
+from dataclasses import replace
 from datetime import datetime
 from decimal import Decimal
 from pathlib import Path
@@ -26,12 +27,15 @@ from milton.barnowl_effectiveness import (
 from milton.crosswalk import CrosswalkRecord, ExternalIdentity, JoinState
 from milton.errors import RecordConflictError, ValidationError
 from milton.model import (
+    CostPayload,
     EventKind,
     JsonValue,
     NormalizedEvent,
+    SessionPayload,
     canonical_json,
     format_datetime,
     parse_datetime,
+    utc_now,
 )
 from milton.outcomes import OutcomeAttributionProjection, build_outcome_attribution
 from milton.pricing import PriceTable, with_notional
@@ -66,6 +70,13 @@ CREATE TABLE IF NOT EXISTS events (
 CREATE INDEX IF NOT EXISTS events_occurred_at_idx ON events (occurred_at);
 CREATE INDEX IF NOT EXISTS events_session_id_idx ON events (session_id);
 CREATE INDEX IF NOT EXISTS events_parent_event_id_idx ON events (parent_event_id);
+
+CREATE TABLE IF NOT EXISTS hermes_observation_history (
+    sequence INTEGER PRIMARY KEY,
+    event_id TEXT NOT NULL REFERENCES events(event_id),
+    replaced_at TEXT NOT NULL,
+    document_json TEXT NOT NULL
+);
 
 CREATE TABLE IF NOT EXISTS crosswalk_records (
     sequence INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -199,6 +210,43 @@ def _copy_snapshot_file(source: Path, destination: Path) -> None:
     shutil.copyfile(source, destination)
 
 
+def _is_hermes_observation_revision(previous: NormalizedEvent, event: NormalizedEvent) -> bool:
+    if event.source.adapter != "hermes":
+        return False
+    # Indexed coordinates and the source location must remain unchanged.
+    if (
+        replace(
+            previous, payload=event.payload, attributes=event.attributes, coverage=event.coverage
+        )
+        != event
+    ):
+        return False
+    old, new = previous.payload, event.payload
+    if isinstance(old, SessionPayload) and isinstance(new, SessionPayload):
+        if replace(old, status=new.status) != new or previous.coverage != event.coverage:
+            return False
+        mutable = {"ended_at", "title_sha256", "title_chars", "billing_mode"}
+    elif isinstance(old, CostPayload) and isinstance(new, CostPayload):
+        # These counters are cumulative snapshots of one billable unit.
+        if (
+            not event.source.native_id.startswith("cost:")
+            or old.authority != "hermes"
+            or old.authority != new.authority
+            or old.accounting_key != new.accounting_key
+            or old.accounting_key_scope != new.accounting_key_scope
+            or old.observation_role != new.observation_role
+        ):
+            return False
+        mutable = {"cost_status", "cost_source", "pricing_version", "basis"}
+    else:
+        return False
+    return all(
+        previous.attributes.get(key) == event.attributes.get(key)
+        for key in previous.attributes.keys() | event.attributes.keys()
+        if key not in mutable
+    )
+
+
 class MiltonStore:
     """Transactional local index; adapters can ingest independently and idempotently."""
 
@@ -327,6 +375,25 @@ class MiltonStore:
                     f"native identity {event.source.adapter}/{event.kind.value}/"
                     f"{event.source.native_id} already has different content"
                 ) from error
+        return True
+
+    def revise_hermes_observation(self, event: NormalizedEvent) -> bool:
+        """Keep a mutable Hermes row's previous observation before replacing it."""
+        with nullcontext() if self._connection.in_transaction else self.write_batch():
+            previous = self.get_event(event.event_id)
+            if previous == event:
+                return False
+            if previous is None or not _is_hermes_observation_revision(previous, event):
+                raise RecordConflictError(f"event {event.event_id} has conflicting content")
+            self._connection.execute(
+                "INSERT INTO hermes_observation_history(event_id, replaced_at, document_json) "
+                "VALUES (?, ?, ?)",
+                (event.event_id, format_datetime(utc_now()), canonical_json(previous.to_dict())),
+            )
+            self._connection.execute(
+                "UPDATE events SET document_json = ? WHERE event_id = ?",
+                (canonical_json(event.to_dict()), event.event_id),
+            )
         return True
 
     def append_events(self, events: Iterable[NormalizedEvent]) -> tuple[int, int]:

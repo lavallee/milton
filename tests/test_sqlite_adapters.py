@@ -417,7 +417,7 @@ def test_fab_job_to_direct_somm_call_trace_closes_on_correlation(tmp_path: Path)
     assert outcome_projection.records[0].state is AttributionState.ATTRIBUTED
 
 
-def test_hermes_adapter_uses_session_cost_and_pairs_tools(tmp_path: Path) -> None:
+def _hermes_database(tmp_path: Path) -> Path:
     path = tmp_path / "state.db"
     connection = sqlite3.connect(path)
     connection.executescript(
@@ -494,7 +494,11 @@ def test_hermes_adapter_uses_session_cost_and_pairs_tools(tmp_path: Path) -> Non
     )
     connection.commit()
     connection.close()
+    return path
 
+
+def test_hermes_adapter_uses_session_cost_and_pairs_tools(tmp_path: Path) -> None:
+    path = _hermes_database(tmp_path)
     read = HermesAdapter().read(path)
     events = normalized(read.records)
     costs = [event for event in events if isinstance(event.payload, CostPayload)]
@@ -511,6 +515,58 @@ def test_hermes_adapter_uses_session_cost_and_pairs_tools(tmp_path: Path) -> Non
     assert tools[0].input is None
     assert tools[0].output is None
     assert all(turn.content is None for turn in turns)
+
+
+def test_hermes_ingestion_revises_session_and_cost_then_keeps_scanning(tmp_path: Path) -> None:
+    path = _hermes_database(tmp_path)
+    with sqlite3.connect(path) as db:
+        db.execute("UPDATE sessions SET ended_at = NULL, end_reason = NULL")
+    store_path = tmp_path / "milton.db"
+    with MiltonStore(store_path) as store:
+        ingestor = Ingestor(store)
+        adapters = [HermesAdapter()]
+        roots = {"hermes": [path]}
+        assert not ingestor.run(adapters, roots=roots, force=True).failed
+        originals = list(store.events(adapter="hermes"))
+        session = next(row for row in originals if isinstance(row.payload, SessionPayload))
+        cost = next(row for row in originals if isinstance(row.payload, CostPayload))
+
+        with sqlite3.connect(path) as db:
+            db.execute(
+                "UPDATE sessions SET ended_at = started_at + 10, end_reason = 'cli_close', "
+                "input_tokens = 200, actual_cost_usd = 0.25"
+            )
+            db.execute(
+                "INSERT INTO sessions(id, source, started_at) "
+                "SELECT 'session-2', source, started_at + 15 FROM sessions"
+            )
+
+        summary = ingestor.run(adapters, roots=roots, force=True).adapters[0]
+        assert summary.sources_failed == 0
+        assert summary.events_revised == 2
+        assert summary.events_inserted == 2
+        final_session = store.get_event(session.event_id)
+        assert final_session is not None and isinstance(final_session.payload, SessionPayload)
+        assert final_session.payload.status == "cli_close"
+        assert final_session.attributes["ended_at"] is not None
+        final_cost = store.get_event(cost.event_id)
+        assert final_cost is not None and isinstance(final_cost.payload, CostPayload)
+        assert final_cost.session_id == session.event_id
+        assert final_cost.payload.amount_usd == Decimal("0.25")
+        assert store.accounting().selected_total_usd == Decimal("0.25")
+        replay = ingestor.run(adapters, roots=roots, force=True).adapters[0]
+        assert replay.sources_failed == replay.events_revised == replay.events_inserted == 0
+
+        with sqlite3.connect(path) as db:
+            db.execute("UPDATE sessions SET started_at = started_at + 1 WHERE id = 'session-1'")
+        assert ingestor.run(adapters, roots=roots, force=True).failed
+        assert store.get_event(session.event_id) == final_session
+
+    with sqlite3.connect(store_path) as db:
+        history = db.execute(
+            "SELECT document_json FROM hermes_observation_history ORDER BY sequence"
+        ).fetchall()
+    assert [json.loads(row[0]) for row in history] == [session.to_dict(), cost.to_dict()]
 
 
 def test_opencode_adapter_reads_message_usage_and_typed_parts(tmp_path: Path) -> None:
