@@ -703,7 +703,7 @@ class MiltonStore:
         diagnostics: list[dict[str, Any]],
         ingested_at: str,
     ) -> None:
-        with self._connection:
+        with nullcontext() if self._connection.in_transaction else self._connection:
             self._connection.execute(
                 """
                 INSERT INTO adapter_sources (

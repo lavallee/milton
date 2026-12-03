@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import asdict, dataclass, field
 from datetime import datetime
+from functools import partial
 from pathlib import Path
 from typing import cast
 
@@ -146,15 +147,16 @@ class Ingestor:
                     continue
 
                 stats = ReadStats()
-                source_failed = False
                 try:
                     read = adapter.read(
                         source, content_policy=content_policy, since=since, until=until
                     )
                     stats = read.stats
-                    self._ingest_records(read.records, summary, until)
+                    checkpoint = partial(
+                        self._checkpoint_source, adapter.name, source_key, fingerprint, stats, "ok"
+                    )
+                    self._ingest_records(read.records, summary, until, checkpoint)
                 except Exception as error:
-                    source_failed = True
                     summary.sources_failed += 1
                     summary.diagnostics.append(
                         {
@@ -165,6 +167,7 @@ class Ingestor:
                             "line": None,
                         }
                     )
+                    self._checkpoint_source(adapter.name, source_key, fingerprint, stats, "error")
                 else:
                     summary.sources_read += 1
 
@@ -172,16 +175,6 @@ class Ingestor:
                 summary.diagnostics.extend(diagnostics)
                 summary.source_records += stats.source_records
                 summary.malformed_records += stats.malformed_records
-                self.store.record_source(
-                    adapter=adapter.name,
-                    source=source_key,
-                    fingerprint=fingerprint,
-                    status="error" if source_failed else "ok",
-                    records_seen=stats.source_records,
-                    records_emitted=stats.emitted_records,
-                    diagnostics=diagnostics,
-                    ingested_at=format_datetime(utc_now()),
-                )
             self.store.record_adapter_run(
                 adapter=adapter.name,
                 status=(
@@ -205,11 +198,26 @@ class Ingestor:
             )
         return IngestSummary(tuple(summaries))
 
+    def _checkpoint_source(
+        self, adapter: str, source: str, fingerprint: str, stats: ReadStats, status: str
+    ) -> None:
+        self.store.record_source(
+            adapter=adapter,
+            source=source,
+            fingerprint=fingerprint,
+            status=status,
+            records_seen=stats.source_records,
+            records_emitted=stats.emitted_records,
+            diagnostics=[asdict(item) for item in stats.diagnostics],
+            ingested_at=format_datetime(utc_now()),
+        )
+
     def _ingest_records(
         self,
         records: Iterator[AdapterRecord],
         summary: AdapterIngestSummary,
         until: datetime | None,
+        checkpoint: Callable[[], None],
     ) -> None:
         # Read sources outside the transaction so a slow producer cannot hold
         # the writer lock. Preserve a valid prefix even if the reader raises.
@@ -220,28 +228,35 @@ class Ingestor:
                 if len(pending) == 256:
                     batch, pending = pending, []
                     self._append_batch(batch, summary, until)
-        finally:
+        except BaseException:
             if pending:
                 self._append_batch(pending, summary, until)
+            raise
+        self._append_batch(pending, summary, until, checkpoint)
 
     def _append_batch(
         self,
         records: list[AdapterRecord],
         summary: AdapterIngestSummary,
         until: datetime | None,
+        checkpoint: Callable[[], None] | None = None,
     ) -> None:
         try:
             with self.store.write_batch():
                 delta = AdapterIngestSummary(summary.adapter)
                 for record in records:
                     self._append_record(record, delta, until)
+                if checkpoint is not None:
+                    checkpoint()
         except Exception:
             # Rollback was atomic. Reapply individually to keep the same
             # valid prefix and precise first failure as a one-row-at-a-time scan.
-            if len(records) == 1:
+            if len(records) <= 1:
                 raise
             for record in records:
                 self._append_record(record, summary, until)
+            if checkpoint is not None:
+                checkpoint()
             return
         summary.events_inserted += delta.events_inserted
         summary.events_revised += delta.events_revised
