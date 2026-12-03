@@ -145,6 +145,15 @@ amounts, and suppresses another observation only when both sources carry the
 same exact shared accounting key. Its precedence and dependency boundary are
 documented in [accounting](docs/accounting.md).
 
+Use `milton cost --per-outcome --outcome-type fab.delivery --format json`
+for cost attached to Fab delivery decisions. This reads the latest explicit
+delivery receipt and includes elapsed seconds from the submission receipt when
+both are available. `fab.job` reports the runner's execution outcome. Fab's
+delivery verdict describes the bridge's disposition and carries no implied
+human approval. The JSON export lists explicit delivery evidence from the
+ingested ledger even when no cost can be attributed. Cost window flags still
+select monetary observations.
+
 Tuple evidence is a bounded consumer document, not a routing command. It
 requires an exact Git implementation, Somm profile/workload id, served model,
 and Fab/native harness; declares an exclusive cutoff, coverage, sample floor,

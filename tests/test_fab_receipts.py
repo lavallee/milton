@@ -312,11 +312,43 @@ def test_fab_receipts_trace_exactly_and_rollups_do_not_count(tmp_path: Path) -> 
         assert projection.records[0].outcome is not None
         assert projection.records[0].outcome.reference == TypedRef("fab.job", JOB)
 
+        delivery = store.outcome_attribution(outcome_types=["fab.delivery"])
+        assert delivery.attributed_total_usd == Decimal("0.25")
+        outcome = delivery.records[0].outcome
+        assert outcome is not None
+        assert outcome.status == "succeeded"
+        assert outcome.elapsed_since_submission_seconds == 240.0
+
         second = Ingestor(store).run(
             [FabAdapter(), SommAdapter()],
             roots={"fab": [fab_root], "somm": [somm_path]},
         )
         assert all(summary.sources_unchanged for summary in second.adapters)
+
+        _write_receipt(
+            fab_root,
+            "delivery-outcome-f0d453.json",
+            {
+                "receipt_id": "receipt-delivery-revised",
+                "kind": "delivery_outcome",
+                "occurred_at": "2026-07-17T10:06:00Z",
+                "job_id": JOB,
+                "attempt_id": ATTEMPT,
+                "attempt_idx": 0,
+                "outcome": {"status": "needs_review"},
+                "relations": [],
+            },
+        )
+        replay = Ingestor(store).run([FabAdapter()], roots={"fab": [fab_root]})
+        assert not replay.failed, replay.to_text()
+        latest = store.outcome_attribution(outcome_types=["fab.delivery"]).records[0]
+        assert latest.outcome is not None
+        assert latest.outcome.event_id != outcome.event_id
+        assert latest.outcome.status == "failed"
+        assert latest.path is not None
+        assert latest.path.steps[-1].evidence_event_ids == (latest.outcome.event_id,)
+        terminal = store.outcome_attribution(outcome_types=["fab.job"]).records[0].outcome
+        assert terminal is not None and terminal.status == "succeeded"
 
 
 def test_only_an_exact_session_relation_displaces_the_legacy_transcript(tmp_path: Path) -> None:

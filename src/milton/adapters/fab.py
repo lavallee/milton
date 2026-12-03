@@ -395,6 +395,8 @@ def _read_execution_receipt(
             raw = json.loads(source.read_text(encoding="utf-8"))
             receipt_id, kind, job_id, timestamp = _receipt_header(raw)
             receipt = cast(dict[str, object], raw)
+            if kind == "delivery_outcome" and source.parent.parent.name != job_id:
+                raise ValueError("Fab delivery outcome does not match its job directory")
         except (OSError, json.JSONDecodeError, KeyError, TypeError, ValueError) as error:
             stats.malformed_records += 1
             stats.warn("malformed-execution-receipt", str(error), source)
@@ -479,8 +481,11 @@ def _read_execution_receipt(
                 dict[str, object],
                 receipt.get("outcome") if isinstance(receipt.get("outcome"), dict) else {},
             )
+            native_id = f"{kind}:{job_id}"
+            if kind == "delivery_outcome" and source.name != "delivery-outcome.json":
+                native_id = f"{native_id}:{receipt_id}"
             event = NormalizedEvent.create(
-                source=SourceRef("fab", f"{kind}:{job_id}", str(source)),
+                source=SourceRef("fab", native_id, str(source)),
                 occurred_at=timestamp,
                 recorded_at=timestamp,
                 payload=OutcomePayload(

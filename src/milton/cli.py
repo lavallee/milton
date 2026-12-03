@@ -51,7 +51,7 @@ from milton.generators import (
 )
 from milton.ingest import Ingestor
 from milton.model import JsonValue, canonical_json, format_datetime, utc_now
-from milton.outcomes import OUTCOME_PRECEDENCE
+from milton.outcomes import OUTCOME_TYPES
 from milton.pricing import PriceTable
 from milton.promotion import ProcedureCalibrationLedger, build_procedure_calibration
 from milton.relations import (
@@ -95,7 +95,7 @@ def _parser() -> argparse.ArgumentParser:
     cost.add_argument("--store", type=Path, default=Path(".milton/events.db"))
     cost.add_argument("--since", help="select cost events at/after ISO timestamp or duration")
     cost.add_argument("--until", help="exclusive ISO8601 end for selected cost events")
-    cost.add_argument("--outcome-type", action="append", choices=OUTCOME_PRECEDENCE, default=[])
+    cost.add_argument("--outcome-type", action="append", choices=OUTCOME_TYPES, default=[])
     cost.add_argument(
         "--notional",
         action="store_true",

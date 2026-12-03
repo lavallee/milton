@@ -17,6 +17,8 @@ from milton.model import (
     JsonValue,
     NormalizedEvent,
     OutcomePayload,
+    SessionPayload,
+    parse_datetime,
 )
 from milton.relations import RelationKind, RelationMethod, RelationRecord, TypedRef
 
@@ -27,6 +29,7 @@ OUTCOME_PRECEDENCE: tuple[str, ...] = (
     "fab.attempt",
     "barnowl.research-outcome",
 )
+OUTCOME_TYPES = (*OUTCOME_PRECEDENCE, "fab.delivery")
 
 
 class AttributionState(StrEnum):
@@ -102,6 +105,7 @@ class OutcomeCandidate:
     event_id: str
     status: str
     occurred_at: str
+    elapsed_since_submission_seconds: float | None = None
 
     def to_dict(self) -> dict[str, JsonValue]:
         return {
@@ -110,6 +114,7 @@ class OutcomeCandidate:
             "event_id": self.event_id,
             "status": self.status,
             "occurred_at": self.occurred_at,
+            "elapsed_since_submission_seconds": self.elapsed_since_submission_seconds,
         }
 
 
@@ -202,6 +207,7 @@ class OutcomeAttributionProjection:
     outcomes: tuple[OutcomeRollup, ...]
     outcome_types: tuple[str, ...]
     source_coverage: dict[str, JsonValue]
+    fab_delivery_evidence: tuple[OutcomeCandidate, ...] = ()
 
     def __post_init__(self) -> None:
         reconciled = (
@@ -226,10 +232,12 @@ class OutcomeAttributionProjection:
                 "attributed_usd": str(amount),
                 "cost_per_outcome_usd": str(amount / distinct) if distinct else None,
             }
-        return {
+        result: dict[str, JsonValue] = {
             "schema_version": 1,
             "accounting_schema_version": 1,
-            "outcome_precedence": list(OUTCOME_PRECEDENCE),
+            "outcome_precedence": list(
+                OUTCOME_TYPES if "fab.delivery" in self.outcome_types else OUTCOME_PRECEDENCE
+            ),
             "outcome_type_filter": list(self.outcome_types),
             "amounts_usd": {
                 "selected_total": str(self.selected_total_usd),
@@ -248,6 +256,11 @@ class OutcomeAttributionProjection:
             "accounting": self.accounting.to_dict(),
             "source_coverage": self.source_coverage,
         }
+        if "fab.delivery" in self.outcome_types:
+            result["fab_delivery_evidence"] = [
+                delivery.to_dict() for delivery in self.fab_delivery_evidence
+            ]
+        return result
 
     def to_text(self) -> str:
         lines = [
@@ -322,13 +335,18 @@ def build_outcome_attribution(
     accounting = build_accounting(accounting_events)
     selected_costs = select_cost_events(accounting_events)
     allowed_types = tuple(outcome_types) if outcome_types is not None else OUTCOME_PRECEDENCE
-    unknown_types = set(allowed_types).difference(OUTCOME_PRECEDENCE)
+    unknown_types = set(allowed_types).difference(OUTCOME_TYPES)
     if unknown_types:
         raise ValidationError(f"unsupported outcome types: {sorted(unknown_types)}")
 
     candidates = _outcome_candidates(all_events, set(allowed_types))
     current_relations = tuple(relations)
-    graph = _build_graph(tuple(crosswalks), current_relations, all_events)
+    deliveries = {
+        candidate.event_id: candidate.reference
+        for candidate in candidates
+        if candidate.outcome_type == "fab.delivery"
+    }
+    graph = _build_graph(tuple(crosswalks), current_relations, all_events, deliveries)
     barnowl_receipt_walks = _barnowl_receipt_walks(current_relations)
     distance = _distance_to_targets(graph, (candidate.reference for candidate in candidates))
     records: list[OutcomeAttributionRecord] = []
@@ -370,6 +388,9 @@ def build_outcome_attribution(
         outcomes=_rollups(records),
         outcome_types=allowed_types,
         source_coverage=source_coverage or {},
+        fab_delivery_evidence=tuple(
+            candidate for candidate in candidates if candidate.outcome_type == "fab.delivery"
+        ),
     )
 
 
@@ -414,7 +435,10 @@ def _attribute_cost(
             # never let it qualify a Barnowl outcome. Only the exact direct
             # receipt walk above is eligible for this outcome type.
             walk = walks.get((candidate.reference, True))
-        if walk is None:
+        if walk is None or (
+            candidate.outcome_type == "fab.delivery"
+            and cost.occurred_at > parse_datetime(candidate.occurred_at)
+        ):
             continue
         candidate_paths.append(
             CandidatePath(
@@ -430,7 +454,7 @@ def _attribute_cost(
         )
     candidate_paths.sort(
         key=lambda item: (
-            OUTCOME_PRECEDENCE.index(item.candidate.outcome_type),
+            OUTCOME_TYPES.index(item.candidate.outcome_type),
             item.candidate.reference,
             item.candidate.event_id,
         )
@@ -449,11 +473,9 @@ def _attribute_cost(
             candidates=tuple(candidate_paths),
         )
 
-    best_rank = min(OUTCOME_PRECEDENCE.index(item.candidate.outcome_type) for item in eligible)
+    best_rank = min(OUTCOME_TYPES.index(item.candidate.outcome_type) for item in eligible)
     best = [
-        item
-        for item in eligible
-        if OUTCOME_PRECEDENCE.index(item.candidate.outcome_type) == best_rank
+        item for item in eligible if OUTCOME_TYPES.index(item.candidate.outcome_type) == best_rank
     ]
     if len(best) != 1:
         return _record(
@@ -510,6 +532,13 @@ def _outcome_candidates(
     events: tuple[NormalizedEvent, ...], allowed_types: set[str]
 ) -> tuple[OutcomeCandidate, ...]:
     current: dict[tuple[str, TypedRef], tuple[NormalizedEvent, OutcomeCandidate]] = {}
+    submissions = {
+        event.source.native_id: event.occurred_at
+        for event in events
+        if event.source.adapter == "fab"
+        and isinstance(event.payload, SessionPayload)
+        and event.attributes.get("receipt_kind") == "job_submitted"
+    }
     for event in events:
         payload = event.payload
         if not isinstance(payload, OutcomePayload):
@@ -518,12 +547,19 @@ def _outcome_candidates(
         if resolved is None or resolved[0] not in allowed_types:
             continue
         outcome_type, reference = resolved
+        submitted_at = submissions.get(reference.value) if outcome_type == "fab.delivery" else None
+        elapsed = (
+            (event.occurred_at - submitted_at).total_seconds()
+            if submitted_at is not None and submitted_at <= event.occurred_at
+            else None
+        )
         candidate = OutcomeCandidate(
             outcome_type=outcome_type,
             reference=reference,
             event_id=event.event_id,
             status=payload.status.value,
             occurred_at=event.occurred_at.isoformat(),
+            elapsed_since_submission_seconds=elapsed,
         )
         key = (outcome_type, reference)
         previous = current.get(key)
@@ -537,7 +573,7 @@ def _outcome_candidates(
         for item in sorted(
             current.values(),
             key=lambda item: (
-                OUTCOME_PRECEDENCE.index(item[1].outcome_type),
+                OUTCOME_TYPES.index(item[1].outcome_type),
                 item[1].reference,
             ),
         )
@@ -550,6 +586,12 @@ def _candidate_ref(event: NormalizedEvent, payload: OutcomePayload) -> tuple[str
     if event.source.adapter == "george" and payload.outcome_type:
         return "george.entry", TypedRef("george.entry", event.source.native_id)
     if payload.outcome_type == "fab.job" and payload.reference:
+        if (
+            event.source.adapter == "fab"
+            and event.attributes.get("receipt_kind") == "delivery_outcome"
+            and event.attributes.get("semantic") is True
+        ):
+            return "fab.delivery", TypedRef("fab.delivery", payload.reference)
         return "fab.job", TypedRef("fab.job", payload.reference)
     if payload.outcome_type == "fab.attempt":
         return "fab.attempt", TypedRef("fab.attempt", event.source.native_id)
@@ -566,6 +608,7 @@ def _build_graph(
     crosswalks: tuple[CrosswalkRecord, ...],
     relations: tuple[RelationRecord, ...],
     events: tuple[NormalizedEvent, ...],
+    deliveries: dict[str, TypedRef],
 ) -> dict[TypedRef, tuple[_Edge, ...]]:
     graph: dict[TypedRef, list[_Edge]] = {}
 
@@ -646,6 +689,25 @@ def _build_graph(
         )
     for event in events:
         payload = event.payload
+        if (delivery := deliveries.get(event.event_id)) is not None:
+            job = TypedRef("fab.job", delivery.value)
+            add(
+                job,
+                _Edge(
+                    delivery,
+                    PathStep(
+                        PathStepKind.EVENT,
+                        job,
+                        delivery,
+                        event.event_id,
+                        None,
+                        "delivery_of",
+                        "forward",
+                        (event.event_id,),
+                    ),
+                    True,
+                ),
+            )
         if (
             isinstance(payload, OutcomePayload)
             and payload.outcome_type == "fab.attempt"
@@ -959,7 +1021,7 @@ def _rollups(records: list[OutcomeAttributionRecord]) -> tuple[OutcomeRollup, ..
         for (outcome_type, reference, status, kind), (amount, count) in sorted(
             grouped.items(),
             key=lambda item: (
-                OUTCOME_PRECEDENCE.index(item[0][0]),
+                OUTCOME_TYPES.index(item[0][0]),
                 item[0][1],
                 item[0][2],
                 item[0][3],
