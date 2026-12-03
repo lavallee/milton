@@ -154,6 +154,16 @@ human approval. The JSON export lists explicit delivery evidence from the
 ingested ledger even when no cost can be attributed. Cost window flags still
 select monetary observations.
 
+For a decision workload, run
+`milton effectiveness chipsocket --receipts FILE --somm-ledger DB --socket ID --project PROJECT`.
+It counts primary and shadow member outcomes from the supplied receipts. A model
+answer contributes to model effort only when its winning call ID matches a
+successful production Somm call with the same socket-run correlation and exact
+project. The report counts all production calls under that verified run,
+including failed calls and warm-ups, and reports time to a socket answer.
+It keeps recorded monetary amounts by economic kind. Measure label agreement
+with the socket's held-out evaluation before using the report to choose a route.
+
 Tuple evidence is a bounded consumer document, not a routing command. It
 requires an exact Git implementation, Somm profile/workload id, served model,
 and Fab/native harness; declares an exclusive cutoff, coverage, sample floor,

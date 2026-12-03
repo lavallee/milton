@@ -15,6 +15,7 @@ from typing import Any, cast
 from milton.activity import build_activity
 from milton.adapters import BUILTIN_ADAPTERS, ContentPolicy, built_in_adapters
 from milton.barnowl_effectiveness import DEFAULT_JOIN_COVERAGE_THRESHOLD
+from milton.chip_effort import chip_effort
 from milton.crosswalk import ExternalIdentity
 from milton.errors import MiltonError
 from milton.evaluation import FindingEvaluationResult
@@ -110,6 +111,13 @@ def _parser() -> argparse.ArgumentParser:
     effectiveness_commands = effectiveness.add_subparsers(
         dest="effectiveness_command", required=True
     )
+    chip = effectiveness_commands.add_parser(
+        "chipsocket", help="measure Somm model work behind accepted socket answers"
+    )
+    chip.add_argument("--receipts", type=Path, nargs="+", required=True)
+    chip.add_argument("--somm-ledger", type=Path, required=True)
+    chip.add_argument("--socket", required=True)
+    chip.add_argument("--project", required=True, help="exact Somm project")
     barnowl_effectiveness = effectiveness_commands.add_parser(
         "barnowl", help="project Barnowl raw yields and standardized semantic follow-up"
     )
@@ -469,6 +477,19 @@ def main(argv: Sequence[str] | None = None) -> int:
                 canonical_json(outcome_projection.to_dict())
                 if args.format == "json"
                 else outcome_projection.to_text()
+            )
+            return 0
+
+        if args.command == "effectiveness" and args.effectiveness_command == "chipsocket":
+            print(
+                canonical_json(
+                    chip_effort(
+                        args.receipts,
+                        args.somm_ledger,
+                        socket=args.socket,
+                        project=args.project,
+                    )
+                )
             )
             return 0
 
