@@ -21,6 +21,12 @@ from milton.barnowl_effectiveness import (
     build_barnowl_effectiveness,
 )
 from milton.crosswalk import CrosswalkRecord, ExternalIdentity, JoinState
+from milton.efficiency import (
+    DEFAULT_OVERSIZED_TOOL_CHARS,
+    DEFAULT_TOP_LIMIT,
+    EfficiencyProjection,
+    build_efficiency,
+)
 from milton.errors import RecordConflictError, ValidationError
 from milton.model import (
     EventKind,
@@ -437,6 +443,24 @@ class MiltonStore:
         self, *, since: str | None = None, until: str | None = None
     ) -> AccountingProjection:
         return build_accounting(self.events(since=since, until=until))
+
+    def efficiency(
+        self,
+        *,
+        since: str | None = None,
+        until: str | None = None,
+        adapter: str | None = None,
+        oversized_tool_chars: int = DEFAULT_OVERSIZED_TOOL_CHARS,
+        top_sessions: int = DEFAULT_TOP_LIMIT,
+        top_tools: int = DEFAULT_TOP_LIMIT,
+    ) -> EfficiencyProjection:
+        return build_efficiency(
+            self.events(since=since, until=until),
+            adapter=adapter,
+            oversized_tool_chars=oversized_tool_chars,
+            top_sessions=top_sessions,
+            top_tools=top_tools,
+        )
 
     def outcome_attribution(
         self,

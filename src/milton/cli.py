@@ -16,6 +16,7 @@ from milton.activity import build_activity
 from milton.adapters import BUILTIN_ADAPTERS, ContentPolicy, built_in_adapters
 from milton.barnowl_effectiveness import DEFAULT_JOIN_COVERAGE_THRESHOLD
 from milton.crosswalk import ExternalIdentity
+from milton.efficiency import DEFAULT_OVERSIZED_TOOL_CHARS, DEFAULT_TOP_LIMIT
 from milton.errors import MiltonError
 from milton.evaluation import FindingEvaluationResult
 from milton.exports import build_chip_candidate_export, build_george_finding_candidate
@@ -89,6 +90,27 @@ def _parser() -> argparse.ArgumentParser:
     accounting.add_argument("--since", help="project events at/after ISO timestamp or duration")
     accounting.add_argument("--until", help="exclusive ISO8601 end of the projected window")
     accounting.add_argument("--format", choices=("text", "json"), default="text")
+
+    efficiency = subparsers.add_parser(
+        "efficiency", help="project token, cache, reasoning, and tool-output efficiency"
+    )
+    efficiency.add_argument("--store", type=Path, default=Path(".milton/events.db"))
+    efficiency.add_argument("--since", help="project events at/after ISO timestamp or duration")
+    efficiency.add_argument("--until", help="exclusive ISO8601 end of the projected window")
+    efficiency.add_argument("--adapter", help="restrict projection to one adapter")
+    efficiency.add_argument(
+        "--oversized-tool-chars",
+        type=int,
+        default=DEFAULT_OVERSIZED_TOOL_CHARS,
+        help="tool output character threshold counted as oversized (default: 10000)",
+    )
+    efficiency.add_argument(
+        "--top",
+        type=int,
+        default=DEFAULT_TOP_LIMIT,
+        help="maximum sessions and tools to list (default: 10)",
+    )
+    efficiency.add_argument("--format", choices=("text", "json"), default="text")
 
     cost = subparsers.add_parser("cost", help="reconcile selected costs to typed outcomes")
     cost.add_argument("--per-outcome", action="store_true", required=True)
@@ -446,6 +468,31 @@ def main(argv: Sequence[str] | None = None) -> int:
                 canonical_json(accounting_projection.to_dict())
                 if args.format == "json"
                 else accounting_projection.to_text()
+            )
+            return 0
+
+        if args.command == "efficiency":
+            if not args.store.exists():
+                print(f"milton: event store does not exist: {args.store}", file=sys.stderr)
+                print("Run `milton init` first, then ingest an adapter.", file=sys.stderr)
+                return 2
+            since = _parse_since(args.since)
+            until = _parse_timestamp(args.until, "--until")
+            if since is not None and until is not None and since >= until:
+                raise MiltonError("--since must be earlier than --until")
+            with MiltonStore(args.store) as store:
+                efficiency_projection = store.efficiency(
+                    since=format_datetime(since) if since else None,
+                    until=format_datetime(until) if until else None,
+                    adapter=args.adapter,
+                    oversized_tool_chars=args.oversized_tool_chars,
+                    top_sessions=args.top,
+                    top_tools=args.top,
+                )
+            print(
+                canonical_json(efficiency_projection.to_dict())
+                if args.format == "json"
+                else efficiency_projection.to_text()
             )
             return 0
 
