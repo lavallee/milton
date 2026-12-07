@@ -139,6 +139,7 @@ def fleet_summary(fleet_dir: Path) -> dict[str, JsonValue]:
             merge=merged.get("merge"),
             outcomes=merged.get("outcomes"),
             notional_outcomes=merged.get("notional_outcomes"),
+            efficiency=merged.get("efficiency"),
         )
     return {
         "schema_version": 1,
@@ -228,6 +229,9 @@ def _render_fleet(summary: dict[str, JsonValue], findings: dict[str, int] | None
         "what it would cost on the API, never a charge. "
         '<a href="/api/fleet.json">JSON</a></p>'
         + _fleet_outcomes(_dict(summary.get("fleet")))
+        + _efficiency_section(
+            _dict(_dict(summary.get("fleet")).get("efficiency")), "Fleet efficiency"
+        )
         + findings_html
     )
     return _page("Milton", body)
@@ -308,6 +312,61 @@ def _fleet_outcomes(fleet: dict[str, JsonValue]) -> str:
     )
 
 
+def _pct(value: JsonValue) -> str:
+    if isinstance(value, (int, float)):
+        return f"{value * 100:.1f}%"
+    return "n/a"
+
+
+def _int_val(value: JsonValue) -> int:
+    return value if isinstance(value, int) else 0
+
+
+def _efficiency_section(eff: dict[str, JsonValue], heading: str) -> str:
+    if not eff:
+        return ""
+    overall = _dict(eff.get("overall"))
+    if not overall:
+        return ""
+    tokens = _dict(overall.get("tokens"))
+    tools = _dict(overall.get("tools"))
+    by_adapter = _dict(eff.get("by_adapter"))
+    rows: list[str] = []
+    for name, raw_bucket in sorted(
+        by_adapter.items(),
+        key=lambda item: (
+            -_int_val(_dict(_dict(item[1]).get("tokens")).get("fresh_burn")),
+            item[0],
+        ),
+    ):
+        bucket = _dict(raw_bucket)
+        btok = _dict(bucket.get("tokens"))
+        btools = _dict(bucket.get("tools"))
+        rows.append(
+            f"<tr><td>{escape(name)}</td>"
+            f"<td class='n'>{_int(bucket.get('calls'))}</td>"
+            f"<td class='n'>{_int(bucket.get('sessions'))}</td>"
+            f"<td class='n'>{_int(btok.get('fresh_burn'))}</td>"
+            f"<td class='n'>{escape(_pct(bucket.get('cache_read_ratio')))}</td>"
+            f"<td class='n'>{_int(btok.get('output'))}</td>"
+            f"<td class='n'>{_int(btools.get('failures'))}</td>"
+            f"<td class='n'>{_int(btools.get('oversized_calls'))}</td></tr>"
+        )
+    return (
+        f"<h2>{escape(heading)}</h2>"
+        f"<p class='note'>Fresh token burn: <strong>{_int(tokens.get('fresh_burn'))}</strong> · "
+        f"cache hit: <strong>{escape(_pct(overall.get('cache_read_ratio')))}</strong> · "
+        f"tool calls: {_int(tools.get('calls'))} "
+        f"({_int(tools.get('failures'))} failed, "
+        f"{_int(tools.get('oversized_calls'))} oversized ≥{_int(eff.get('oversized_tool_chars'))}c).</p>"
+        "<table><tr><th>Adapter</th><th class='n'>Calls</th><th class='n'>Sessions</th>"
+        "<th class='n'>Fresh burn</th><th class='n'>Cache hit</th><th class='n'>Output</th>"
+        "<th class='n'>Tool fails</th><th class='n'>Oversized tools</th></tr>"
+        + ("".join(rows) or "<tr><td colspan=8 class='dim'>No token or tool events.</td></tr>")
+        + "</table>"
+    )
+
+
 def _render_host(name: str, entry: dict[str, JsonValue], snapshot: dict[str, JsonValue]) -> str:
     report = _dict(snapshot.get("report"))
     adapters = _dict(report.get("adapters"))
@@ -381,6 +440,7 @@ def _render_host(name: str, entry: dict[str, JsonValue], snapshot: dict[str, Jso
         + "<h2>Cost per outcome on this host</h2>"
         + outcome_summary
         + outcome_table
+        + _efficiency_section(_dict(snapshot.get("efficiency")), "Efficiency on this host")
         + f'<p class="note"><a href="/api/hosts/{escape(name)}/snapshot.json">'
         "Snapshot JSON</a></p>"
     )

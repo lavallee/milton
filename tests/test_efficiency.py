@@ -282,3 +282,27 @@ def test_efficiency_cli_json_and_text(tmp_path: Path, capsys: pytest.CaptureFixt
     assert "Milton Efficiency Projection" in out
     assert "Adapter filter: codex" in out
     assert "gpt-6.2-sol" in out
+
+
+def test_fleet_snapshot_and_serve_include_efficiency(tmp_path: Path) -> None:
+    from milton.fleet import build_snapshot
+    from milton.serve import _render_host
+
+    store_path = tmp_path / "events.db"
+    with MiltonStore(store_path) as store:
+        store.append_events(_sample_events())
+
+    snapshot = build_snapshot(store_path, since=None)
+    eff = snapshot["efficiency"]
+    assert isinstance(eff, dict)
+    overall = eff["overall"]
+    assert isinstance(overall, dict)
+    tokens = overall["tokens"]
+    assert isinstance(tokens, dict)
+    assert overall["calls"] == 2
+    assert tokens["fresh_burn"] == 600
+
+    html = _render_host("lisbon", {"status": "ok"}, snapshot)
+    assert "Efficiency on this host" in html
+    assert "Fresh token burn" in html
+    assert "85.0%" in html

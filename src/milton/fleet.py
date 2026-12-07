@@ -309,6 +309,7 @@ def build_snapshot(
         outcomes = store.outcome_attribution(since=since_text).to_dict()
         notional = build_notional_summary(store.events(since=since_text), table)
         notional_outcomes = store.outcome_attribution(since=since_text, notional=table).to_dict()
+        efficiency = store.efficiency(since=since_text).to_dict()
     return {
         "schema_version": SNAPSHOT_SCHEMA_VERSION,
         "generated_at": format_datetime(utc_now()),
@@ -317,6 +318,7 @@ def build_snapshot(
         "outcomes": _outcome_summary(outcomes),
         "notional": notional.to_dict(),
         "notional_outcomes": _outcome_summary(notional_outcomes),
+        "efficiency": efficiency,
     }
 
 
