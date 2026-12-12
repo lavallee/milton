@@ -6,6 +6,15 @@ requires-python = ">=3.12"
 license = { text = "MIT" }
 readme = "README.md"
 authors = [{ name = "Marc Lavallee" }]
+keywords = [
+    "ai-agents",
+    "observability",
+    "cost-tracking",
+    "claude-code",
+    "codex",
+    "sqlite",
+    "cli",
+]
 classifiers = [
     "Development Status :: 2 - Pre-Alpha",
     "License :: OSI Approved :: MIT License",
@@ -27,8 +36,10 @@ milton = "milton.cli:main"
 
 [project.urls]
 Homepage = "https://github.com/lavallee/milton"
+Documentation = "https://lavallee.github.io/milton/"
 Repository = "https://github.com/lavallee/milton"
 Issues = "https://github.com/lavallee/milton/issues"
+Changelog = "https://github.com/lavallee/milton/blob/main/CHANGELOG.md"
 
 [build-system]
 requires = ["hatchling"]

@@ -2,6 +2,8 @@
 
 **Understand what your agents actually did.**
 
+[Documentation](https://lavallee.github.io/milton/) · [Examples](examples/) · [`llms.txt`](llms.txt) · [PyPI (`milton-ai`)](https://pypi.org/project/milton-ai/)
+
 Milton ingests the exhaust that LLM agents and their infrastructure already
 produce — coding-agent session transcripts, runner receipts, gateway audit
 ledgers, git activity — normalizes it, and is being built to emit
@@ -81,16 +83,69 @@ The standing direction is [VISION.md](VISION.md), the gated sequence is
 [ROADMAP.md](ROADMAP.md), and the Forge-derived executable plan lives under
 [`plans/milton-product/`](plans/milton-product/README.md).
 
+## Non-goals
+
+Milton is intentionally narrow. Do **not** use Milton if you need:
+
+- **An LLM proxy or hot-path router:** Milton never sits in the request path, holds API keys, or enforces live rate/budget limits (use a gateway such as [somm](https://github.com/lavallee/somm) for that).
+- **A hosted APM / OpenTelemetry trace platform:** Milton runs locally on SQLite with zero runtime dependencies and sends no telemetry off the machine.
+- **Unverified LLM-summarized "insights":** Milton refuses to guess missing USD charges or emit ungraded transcript summaries; every finding carries explicit evidence refs, coverage gaps, and a grading state.
+
 ## Try it
 
-From a checkout:
+Install from PyPI (distribution name `milton-ai`, CLI command `milton`):
+
+```console
+uvx --from milton-ai milton --version
+# or install permanently:
+uv tool install milton-ai   # or: pip install milton-ai
+```
+
+Scan your local agent stores (last 7 days):
+
+```console
+milton init
+milton scan --since 7d
+milton report --since 7d --format json
+milton accounting --since 7d
+milton efficiency --since 7d
+```
+
+Or run the self-contained offline demo in [`examples/quickstart/`](examples/quickstart/) against synthetic Claude Code and Codex transcripts (no live agent logs or API keys needed):
+
+```console
+uv run python examples/quickstart/demo.py
+```
+
+Example output from `examples/quickstart/demo.py`:
+
+```text
+Milton report
+
+Period: 2026-07-17T14:00:00Z to 2026-07-17T15:00:07Z
+Events: 13
+Selected cost observations: $0
+
+Sources:
+  claude-code: 8 events, $0
+    coverage gaps: cost.amount_usd:unavailable (2), ..., tool-call.input:redacted (1), turn.content:redacted (2)
+  codex: 5 events, $0
+    coverage gaps: cost.amount_usd:unavailable (1), ..., tool-call.input:redacted (1), turn.content:redacted (1)
+
+Milton Efficiency Projection
+Overall: calls=3 sessions=2 fresh=6,610 cached=29,200 cache_hit=83.7% out=910 reasoning=90 (9.9%)
+Tools: calls=2 failures=0 oversized(>=10,000c)=0 output_chars=85
+By adapter:
+  claude-code    calls=     2 sess=   1 fresh=       5,000 cache_hit=85.3% out=       500 tool_fail=   0 oversized=   0
+  codex          calls=     1 sess=   1 fresh=       1,610 cache_hit=71.4% out=       410 tool_fail=   0 oversized=   0
+```
+
+From a local checkout:
 
 ```console
 uv sync
 uv run milton init
 uv run milton scan --since 7d
-uv run milton report --since 7d --format json
-uv run milton accounting --since 7d
 ```
 
 By default Milton creates `.milton/events.db` and
@@ -109,11 +164,14 @@ it; `milton serve` renders a read-only dashboard over the result. See
 [fleet collection](docs/fleet.md).
 
 ```console
-uv run milton fleet collect --hosts hosts.toml --out .milton/fleet
-uv run milton serve --fleet .milton/fleet --port 8917
+milton fleet collect --hosts hosts.toml --out .milton/fleet
+milton serve --fleet .milton/fleet --port 8917
 ```
 
-To inspect everything connected to a George/Fab run:
+### Cross-layer traceability (George / Fab / Somm / Spindle)
+
+When ingesting optional Forge runner/gateway/registry receipts alongside native
+agent sessions, you can trace a single job end-to-end:
 
 ```console
 uv run milton activity fab.job=20260717T152816_744822 --format json
@@ -156,6 +214,19 @@ The public library surface includes `NormalizedEvent`, its typed payloads,
 `FindingLedger`, and `build_activity`.
 Stable identifiers make ingestion idempotent, while conflicting reuse of an
 identifier fails closed.
+
+## Documentation
+
+| Guide | What it covers |
+|---|---|
+| [Source Adapters](docs/adapters.md) | Built-in adapters, discovery roots, and coverage fields |
+| [Accounting](docs/accounting.md) | Marginal vs notional cost and exact-key deduplication precedence |
+| [Outcome Attribution](docs/outcome-attribution.md) | Tracing model calls to shipped outcomes and coverage gaps |
+| [Findings](docs/findings.md) | Graded finding lifecycle (`lead → candidate → corroborated`), custody, and floors |
+| [Fleet Collection](docs/fleet.md) | Multi-host metadata collection and `milton serve` dashboard |
+| [Boundaries](docs/boundaries.md) | Dependency boundaries with Somm, George, Chip, Spindle, and Fab |
+| [Landscape](docs/landscape.md) | Comparison with adjacent agent-observability tools |
+| [`llms.txt`](llms.txt) | Compact agent-ready CLI, Python API, and pitfall reference |
 
 ## Development
 

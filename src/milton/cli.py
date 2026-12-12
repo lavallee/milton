@@ -69,27 +69,71 @@ from milton.version import __version__
 
 
 def _parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog="milton", description="Understand what your agents did")
+    parser = argparse.ArgumentParser(
+        prog="milton",
+        description="Understand what your agents did",
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        epilog=(
+            "examples:\n"
+            "  milton init\n"
+            "  milton scan --since 7d\n"
+            "  milton report --since 7d --format json\n"
+            "  milton accounting --since 7d\n\n"
+            "exit codes:\n"
+            "  0  success\n"
+            "  2  invalid arguments, missing store, or operational error"
+        ),
+    )
     parser.add_argument("--version", action="version", version=f"milton {__version__}")
     subparsers = parser.add_subparsers(dest="command", required=True)
 
     init = subparsers.add_parser("init", help="initialize a local Milton data directory")
-    init.add_argument("--store", type=Path, default=Path(".milton/events.db"))
-    init.add_argument("--findings", type=Path, default=Path(".milton/findings.jsonl"))
+    init.add_argument(
+        "--store",
+        type=Path,
+        default=Path(".milton/events.db"),
+        help="path to SQLite event store (default: .milton/events.db)",
+    )
+    init.add_argument(
+        "--findings",
+        type=Path,
+        default=Path(".milton/findings.jsonl"),
+        help="path to append-only findings ledger (default: .milton/findings.jsonl)",
+    )
 
     report = subparsers.add_parser("report", help="summarize normalized events and coverage")
-    report.add_argument("--store", type=Path, default=Path(".milton/events.db"))
+    report.add_argument(
+        "--store",
+        type=Path,
+        default=Path(".milton/events.db"),
+        help="path to SQLite event store (default: .milton/events.db)",
+    )
     report.add_argument("--since", help="report events at/after ISO timestamp or duration")
     report.add_argument("--until", help="exclusive ISO8601 end of the reported window")
-    report.add_argument("--format", choices=("text", "json"), default="text")
+    report.add_argument(
+        "--format",
+        choices=("text", "json"),
+        default="text",
+        help="output format (default: text)",
+    )
 
     accounting = subparsers.add_parser(
         "accounting", help="project costs with explicit provenance and deduplication precedence"
     )
-    accounting.add_argument("--store", type=Path, default=Path(".milton/events.db"))
+    accounting.add_argument(
+        "--store",
+        type=Path,
+        default=Path(".milton/events.db"),
+        help="path to SQLite event store (default: .milton/events.db)",
+    )
     accounting.add_argument("--since", help="project events at/after ISO timestamp or duration")
     accounting.add_argument("--until", help="exclusive ISO8601 end of the projected window")
-    accounting.add_argument("--format", choices=("text", "json"), default="text")
+    accounting.add_argument(
+        "--format",
+        choices=("text", "json"),
+        default="text",
+        help="output format (default: text)",
+    )
 
     efficiency = subparsers.add_parser(
         "efficiency", help="project token, cache, reasoning, and tool-output efficiency"
@@ -393,7 +437,12 @@ def _add_ingest_arguments(parser: argparse.ArgumentParser) -> None:
         choices=sorted(BUILTIN_ADAPTERS),
         help="adapter names (default: all built-ins)",
     )
-    parser.add_argument("--store", type=Path, default=Path(".milton/events.db"))
+    parser.add_argument(
+        "--store",
+        type=Path,
+        default=Path(".milton/events.db"),
+        help="path to SQLite event store (default: .milton/events.db)",
+    )
     parser.add_argument(
         "--source",
         action="append",
@@ -413,12 +462,27 @@ def _add_ingest_arguments(parser: argparse.ArgumentParser) -> None:
         help="only emit records at/after an ISO timestamp or duration such as 7d or 24h",
     )
     parser.add_argument("--until", help="exclusive ISO8601 end of the ingestion window")
-    parser.add_argument("--format", choices=("text", "json"), default="text")
+    parser.add_argument(
+        "--format",
+        choices=("text", "json"),
+        default="text",
+        help="output format (default: text)",
+    )
 
 
 def _add_finding_paths(parser: argparse.ArgumentParser) -> None:
-    parser.add_argument("--store", type=Path, default=Path(".milton/events.db"))
-    parser.add_argument("--findings", type=Path, default=Path(".milton/findings.jsonl"))
+    parser.add_argument(
+        "--store",
+        type=Path,
+        default=Path(".milton/events.db"),
+        help="path to SQLite event store (default: .milton/events.db)",
+    )
+    parser.add_argument(
+        "--findings",
+        type=Path,
+        default=Path(".milton/findings.jsonl"),
+        help="path to append-only findings ledger (default: .milton/findings.jsonl)",
+    )
 
 
 def main(argv: Sequence[str] | None = None) -> int:
