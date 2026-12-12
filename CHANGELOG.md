@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.2] — 2026-12-12
+
+### Added
+
+- **DevEx & quickstart (#19):** runnable quickstart examples, root `llms.txt`,
+  PEP 561 `py.typed` marker, and CLI/README polish.
+- **Harness efficiency projection (#17, #18):** deterministic token, cache,
+  reasoning, and tool-output efficiency projection included in fleet snapshots
+  and the dashboard.
+
+### Changed
+
+- **Documentation (#16):** updated boundary documentation to reference Yoinker
+  in place of the retired Projector name.
+
 ### Fixed
 
 - **Claude Code subagents:** when one prompt fans out to several subagents,
