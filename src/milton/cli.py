@@ -6,7 +6,8 @@ import argparse
 import json
 import re
 import sys
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
+from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
@@ -63,6 +64,7 @@ from milton.relations import (
     RelationState,
     TypedRef,
 )
+from milton.sample import open_sample_store
 from milton.store import MiltonStore
 from milton.tuple_evidence import OutcomeTuple, build_tuple_evidence
 from milton.version import __version__
@@ -75,10 +77,12 @@ def _parser() -> argparse.ArgumentParser:
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog=(
             "examples:\n"
+            "  milton report --sample\n"
+            "  milton efficiency --sample\n"
+            "  milton accounting --sample\n"
             "  milton init\n"
             "  milton scan --since 7d\n"
-            "  milton report --since 7d --format json\n"
-            "  milton accounting --since 7d\n\n"
+            "  milton report --since 7d --format json\n\n"
             "exit codes:\n"
             "  0  success\n"
             "  2  invalid arguments, missing store, or operational error"
@@ -108,6 +112,11 @@ def _parser() -> argparse.ArgumentParser:
         default=Path(".milton/events.db"),
         help="path to SQLite event store (default: .milton/events.db)",
     )
+    report.add_argument(
+        "--sample",
+        action="store_true",
+        help="run against bundled synthetic multi-agent sample data (no local store needed)",
+    )
     report.add_argument("--since", help="report events at/after ISO timestamp or duration")
     report.add_argument("--until", help="exclusive ISO8601 end of the reported window")
     report.add_argument(
@@ -126,6 +135,11 @@ def _parser() -> argparse.ArgumentParser:
         default=Path(".milton/events.db"),
         help="path to SQLite event store (default: .milton/events.db)",
     )
+    accounting.add_argument(
+        "--sample",
+        action="store_true",
+        help="run against bundled synthetic multi-agent sample data (no local store needed)",
+    )
     accounting.add_argument("--since", help="project events at/after ISO timestamp or duration")
     accounting.add_argument("--until", help="exclusive ISO8601 end of the projected window")
     accounting.add_argument(
@@ -139,6 +153,11 @@ def _parser() -> argparse.ArgumentParser:
         "efficiency", help="project token, cache, reasoning, and tool-output efficiency"
     )
     efficiency.add_argument("--store", type=Path, default=Path(".milton/events.db"))
+    efficiency.add_argument(
+        "--sample",
+        action="store_true",
+        help="run against bundled synthetic multi-agent sample data (no local store needed)",
+    )
     efficiency.add_argument("--since", help="project events at/after ISO timestamp or duration")
     efficiency.add_argument("--until", help="exclusive ISO8601 end of the projected window")
     efficiency.add_argument("--adapter", help="restrict projection to one adapter")
@@ -498,15 +517,19 @@ def main(argv: Sequence[str] | None = None) -> int:
             return 0
 
         if args.command == "report":
-            if not args.store.exists():
+            if not args.sample and not args.store.exists():
                 print(f"milton: event store does not exist: {args.store}", file=sys.stderr)
-                print("Run `milton init` first, then ingest an adapter.", file=sys.stderr)
+                print(
+                    "Run `milton init` first, then ingest an adapter "
+                    "(or pass `--sample` for bundled demo data).",
+                    file=sys.stderr,
+                )
                 return 2
             since = _parse_since(args.since)
             until = _parse_timestamp(args.until, "--until")
             if since is not None and until is not None and since >= until:
                 raise MiltonError("--since must be earlier than --until")
-            with MiltonStore(args.store) as store:
+            with _open_store(args.store, sample=bool(args.sample)) as store:
                 report = store.report(
                     since=format_datetime(since) if since else None,
                     until=format_datetime(until) if until else None,
@@ -515,15 +538,19 @@ def main(argv: Sequence[str] | None = None) -> int:
             return 0
 
         if args.command == "accounting":
-            if not args.store.exists():
+            if not args.sample and not args.store.exists():
                 print(f"milton: event store does not exist: {args.store}", file=sys.stderr)
-                print("Run `milton init` first, then ingest an adapter.", file=sys.stderr)
+                print(
+                    "Run `milton init` first, then ingest an adapter "
+                    "(or pass `--sample` for bundled demo data).",
+                    file=sys.stderr,
+                )
                 return 2
             since = _parse_since(args.since)
             until = _parse_timestamp(args.until, "--until")
             if since is not None and until is not None and since >= until:
                 raise MiltonError("--since must be earlier than --until")
-            with MiltonStore(args.store) as store:
+            with _open_store(args.store, sample=bool(args.sample)) as store:
                 accounting_projection = store.accounting(
                     since=format_datetime(since) if since else None,
                     until=format_datetime(until) if until else None,
@@ -536,15 +563,19 @@ def main(argv: Sequence[str] | None = None) -> int:
             return 0
 
         if args.command == "efficiency":
-            if not args.store.exists():
+            if not args.sample and not args.store.exists():
                 print(f"milton: event store does not exist: {args.store}", file=sys.stderr)
-                print("Run `milton init` first, then ingest an adapter.", file=sys.stderr)
+                print(
+                    "Run `milton init` first, then ingest an adapter "
+                    "(or pass `--sample` for bundled demo data).",
+                    file=sys.stderr,
+                )
                 return 2
             since = _parse_since(args.since)
             until = _parse_timestamp(args.until, "--until")
             if since is not None and until is not None and since >= until:
                 raise MiltonError("--since must be earlier than --until")
-            with MiltonStore(args.store) as store:
+            with _open_store(args.store, sample=bool(args.sample)) as store:
                 efficiency_projection = store.efficiency(
                     since=format_datetime(since) if since else None,
                     until=format_datetime(until) if until else None,
@@ -744,6 +775,16 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 1
     parser.error(f"unknown command: {args.command}")
     return 2
+
+
+@contextmanager
+def _open_store(store_path: Path, *, sample: bool) -> Iterator[MiltonStore]:
+    if sample:
+        with open_sample_store() as store:
+            yield store
+        return
+    with MiltonStore(store_path) as store:
+        yield store
 
 
 def _price_table(path: Path | None) -> PriceTable:
