@@ -1,0 +1,106 @@
+# milton (`milton-ai`)
+
+> Local-first retrospective accounting, traceability, efficiency, and graded findings over LLM-agent exhaust (Claude Code, Codex, OpenCode, Pi, Hermes, Git, Somm, Fab, George, Chip, Spindle, Barnowl).
+
+- Docs: https://lavallee.github.io/milton/
+- Repo: https://github.com/lavallee/milton
+- PyPI: https://pypi.org/project/milton-ai/
+- Requirements: Python >= 3.12, zero runtime dependencies, MIT license.
+
+## Install
+
+The PyPI distribution name is `milton-ai`; the CLI command and Python import package are both `milton`.
+
+```console
+uvx --from milton-ai milton --version
+uv tool install milton-ai
+pip install milton-ai
+```
+
+## Quickstart
+
+```console
+milton init
+milton scan --since 7d
+milton report --since 7d --format json
+milton accounting --since 7d --format json
+milton efficiency --since 7d --format json
+```
+
+Offline demo with synthetic Claude Code + Codex fixtures:
+
+```console
+python examples/quickstart/demo.py
+```
+
+## Core CLI Commands
+
+Every reporting/query command accepts `--store PATH` (default `.milton/events.db`) and `--format {text,json}` (default `text`). Exit code `0` on success, `2` on invalid usage, missing store, or operational error.
+
+- `milton init [--store PATH] [--findings PATH]` — create SQLite event store and append-only findings JSONL ledger.
+- `milton scan [ADAPTER ...] [--source ADAPTER=PATH] [--content {metadata,full}] [--force] [--since WINDOW] [--until ISO] [--format {text,json}]` — ingest and print report in one pass.
+- `milton ingest [ADAPTER ...] ...` — ingest only without printing the report.
+- `milton report [--since WINDOW] [--until ISO] [--format {text,json}]` — summarize events, selected cost, and per-adapter coverage gaps.
+- `milton accounting [--since WINDOW] [--until ISO] [--format {text,json}]` — canonical monetary projection separating marginal, notional, included, and unclassified amounts with exact-key deduplication precedence.
+- `milton efficiency [--since WINDOW] [--until ISO] [--adapter NAME] [--oversized-tool-chars N] [--top N] [--format {text,json}]` — token, cache-hit, reasoning, and tool-output efficiency projection.
+- `milton cost --per-outcome [--since WINDOW] [--until ISO] [--outcome-type TYPE] [--notional] [--prices PATH] [--format {text,json}]` — reconcile selected costs to typed outcomes (`--notional` values unpriced usage at built-in list prices without turning it into a charge).
+- `milton activity NAMESPACE=VALUE [--max-depth N] [--format {text,json}]` — project all events, costs, outcomes, and coverage gaps connected to one native identity (e.g. `fab.job=JOB_ID`).
+- `milton relations show NAMESPACE=VALUE [--direction {both,outbound,inbound}] [--predicate KIND] [--max-depth N] [--format {text,json}]` — traverse typed directed work relations separately from identity crosswalks.
+- `milton findings {list,show,generate,evaluate,calibrate-promotion,create,revise,refute,relate,unrelate,export}` — append-only graded finding (`lead -> candidate -> corroborated | refuted`) and action-receipt lifecycle.
+- `milton memory audit [--cutoff ISO] [--append] [--format {text,json}]` — audit memory inventory vs read-back use evidence without mutating sources.
+- `milton evidence export-tuple --implementation SHA --profile PROFILE --served-model MODEL --harness HARNESS --cutoff ISO [--minimum-observations N]` — emit bounded `evidence_only` tuple JSON.
+- `milton effectiveness barnowl --store PATH [--since ISO] [--until ISO] [--format {text,json}]` — privacy-safe effectiveness projection from exact Barnowl receipts.
+- `milton fleet collect --hosts hosts.toml [--out .milton/fleet]` — collect metadata-only stores across hosts.
+- `milton serve [--fleet .milton/fleet] [--bind 127.0.0.1] [--port 8917]` — read-only fleet dashboard.
+
+Built-in adapters: `barnowl-research-outcome`, `chip`, `claude-code`, `codex`, `decision-memory`, `fab`, `george`, `git`, `hermes`, `native-memory`, `opencode`, `pi`, `somm`, `spindle`.
+
+## Privacy Defaults
+
+- Local-only: nothing is transmitted off the machine; no background daemon.
+- Default `--content metadata` hashes and redacts transcript, tool input/output, George context, and commit-message bodies.
+- Raw bodies are stored only when `--content full` is explicitly passed.
+- Adapter errors are isolated and persisted as coverage gaps; one missing or broken source never blocks other adapters.
+
+## Public Python API
+
+Import from `milton` (PEP 561 typed via `py.typed`, `mypy --strict`):
+
+```python
+from pathlib import Path
+from milton import (
+    MiltonStore,
+    Ingestor,
+    NormalizedEvent,
+    FindingLedger,
+    CrosswalkRecord,
+    RelationRecord,
+    TypedRef,
+    build_accounting,
+    build_efficiency,
+    build_activity,
+    build_outcome_attribution,
+)
+
+with MiltonStore(Path(".milton/events.db")) as store:
+    accounting = build_accounting(store)
+    efficiency = build_efficiency(store)
+```
+
+## Common Pitfalls
+
+1. **Distribution vs CLI name:** Install `milton-ai` (`uvx --from milton-ai milton`), not bare `milton` (an unrelated PyPI project).
+2. **Initialize first:** Query commands (`report`, `accounting`, `efficiency`) exit `2` if `.milton/events.db` does not exist — run `milton init` first.
+3. **`cost` requires `--per-outcome`:** `milton cost` requires `--per-outcome` explicitly; use `milton accounting` for overall spend.
+4. **`$0` on subscription logs is intentional:** Claude Code / Codex transcripts report tokens without USD charges, so `accounting` reports `$0` rather than guessing; pass `--notional` to `milton cost --per-outcome` for list-price estimates.
+5. **Explicit `--source` for custom paths:** Pass repeatable `--source ADAPTER=PATH` (e.g. `--source claude-code=/path/to/projects`) to override default local discovery roots.
+
+## Documentation
+
+- [Source Adapters](docs/adapters.md) — built-in adapters, discovery roots, and coverage fields
+- [Accounting](docs/accounting.md) — marginal vs notional cost and exact-key deduplication precedence
+- [Outcome Attribution](docs/outcome-attribution.md) — tracing model calls to shipped outcomes
+- [Findings](docs/findings.md) — graded finding lifecycle, evidence custody, and promotion floors
+- [Fleet Collection](docs/fleet.md) — multi-host metadata collection and read-only dashboard
+- [Boundaries](docs/boundaries.md) — relationship to Somm, George, Chip, Spindle, and Fab
+- [Landscape](docs/landscape.md) — comparison with adjacent observability tools
