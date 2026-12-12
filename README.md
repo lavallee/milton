@@ -93,15 +93,47 @@ Milton is intentionally narrow. Do **not** use Milton if you need:
 
 ## Try it
 
-Install from PyPI (distribution name `milton-ai`, CLI command `milton`):
+See real multi-agent token, cost, and efficiency output in seconds with zero setup — runs offline against bundled synthetic Claude Code, Codex, and Pi exhaust without touching your local agent directories or needing any API keys:
 
 ```console
-uvx --from milton-ai milton --version
-# or install permanently:
+uvx --from milton-ai milton report --sample
+uvx --from milton-ai milton efficiency --sample
+uvx --from milton-ai milton accounting --sample --format json
+```
+
+Example output from `milton report --sample` and `milton efficiency --sample`:
+
+```text
+Milton report
+
+Period: 2026-07-17T14:00:00Z to 2026-07-17T16:00:09Z
+Events: 18
+Selected cost observations: $0.0842
+
+Sources:
+  claude-code: 8 events, $0
+    coverage gaps: cost.amount_usd:unavailable (2), ..., tool-call.input:redacted (1), turn.content:redacted (2)
+  codex: 5 events, $0
+    coverage gaps: cost.amount_usd:unavailable (1), ..., tool-call.input:redacted (1), turn.content:redacted (1)
+  pi: 5 events, $0.0842
+    coverage gaps: cost.pricing_version:unavailable (2), session.status:unavailable (1)
+
+Milton Efficiency Projection
+Overall: calls=5 sessions=3 fresh=13,080 cached=68,100 cache_hit=85.8% out=1,830 reasoning=210 (11.5%)
+Tools: calls=2 failures=0 oversized(>=10,000c)=0 output_chars=85
+By adapter:
+  pi             calls=     2 sess=   1 fresh=       6,470 cache_hit=87.5% out=       920 tool_fail=   0 oversized=   0
+  claude-code    calls=     2 sess=   1 fresh=       5,000 cache_hit=85.3% out=       500 tool_fail=   0 oversized=   0
+  codex          calls=     1 sess=   1 fresh=       1,610 cache_hit=71.4% out=       410 tool_fail=   0 oversized=   0
+```
+
+Install permanently from PyPI (distribution name `milton-ai`, CLI command `milton`):
+
+```console
 uv tool install milton-ai   # or: pip install milton-ai
 ```
 
-Scan your local agent stores (last 7 days):
+Scan your own local agent stores (last 7 days):
 
 ```console
 milton init
@@ -111,34 +143,7 @@ milton accounting --since 7d
 milton efficiency --since 7d
 ```
 
-Or run the self-contained offline demo in [`examples/quickstart/`](examples/quickstart/) against synthetic Claude Code and Codex transcripts (no live agent logs or API keys needed):
-
-```console
-uv run python examples/quickstart/demo.py
-```
-
-Example output from `examples/quickstart/demo.py`:
-
-```text
-Milton report
-
-Period: 2026-07-17T14:00:00Z to 2026-07-17T15:00:07Z
-Events: 13
-Selected cost observations: $0
-
-Sources:
-  claude-code: 8 events, $0
-    coverage gaps: cost.amount_usd:unavailable (2), ..., tool-call.input:redacted (1), turn.content:redacted (2)
-  codex: 5 events, $0
-    coverage gaps: cost.amount_usd:unavailable (1), ..., tool-call.input:redacted (1), turn.content:redacted (1)
-
-Milton Efficiency Projection
-Overall: calls=3 sessions=2 fresh=6,610 cached=29,200 cache_hit=83.7% out=910 reasoning=90 (9.9%)
-Tools: calls=2 failures=0 oversized(>=10,000c)=0 output_chars=85
-By adapter:
-  claude-code    calls=     2 sess=   1 fresh=       5,000 cache_hit=85.3% out=       500 tool_fail=   0 oversized=   0
-  codex          calls=     1 sess=   1 fresh=       1,610 cache_hit=71.4% out=       410 tool_fail=   0 oversized=   0
-```
+For a scripted end-to-end walkthrough from a local checkout, see [`examples/quickstart/`](examples/quickstart/) (`uv run python examples/quickstart/demo.py`).
 
 From a local checkout:
 

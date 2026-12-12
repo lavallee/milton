@@ -19,6 +19,16 @@ pip install milton-ai
 
 ## Quickstart
 
+Zero-config offline preview against bundled synthetic Claude Code, Codex, and Pi exhaust (no local store, live logs, or API keys needed):
+
+```console
+uvx --from milton-ai milton report --sample
+uvx --from milton-ai milton efficiency --sample
+uvx --from milton-ai milton accounting --sample --format json
+```
+
+Scan your own local agent stores:
+
 ```console
 milton init
 milton scan --since 7d
@@ -27,7 +37,7 @@ milton accounting --since 7d --format json
 milton efficiency --since 7d --format json
 ```
 
-Offline demo with synthetic Claude Code + Codex fixtures:
+Scripted local walkthrough:
 
 ```console
 python examples/quickstart/demo.py
@@ -40,9 +50,9 @@ Every reporting/query command accepts `--store PATH` (default `.milton/events.db
 - `milton init [--store PATH] [--findings PATH]` — create SQLite event store and append-only findings JSONL ledger.
 - `milton scan [ADAPTER ...] [--source ADAPTER=PATH] [--content {metadata,full}] [--force] [--since WINDOW] [--until ISO] [--format {text,json}]` — ingest and print report in one pass.
 - `milton ingest [ADAPTER ...] ...` — ingest only without printing the report.
-- `milton report [--since WINDOW] [--until ISO] [--format {text,json}]` — summarize events, selected cost, and per-adapter coverage gaps.
-- `milton accounting [--since WINDOW] [--until ISO] [--format {text,json}]` — canonical monetary projection separating marginal, notional, included, and unclassified amounts with exact-key deduplication precedence.
-- `milton efficiency [--since WINDOW] [--until ISO] [--adapter NAME] [--oversized-tool-chars N] [--top N] [--format {text,json}]` — token, cache-hit, reasoning, and tool-output efficiency projection.
+- `milton report [--sample] [--since WINDOW] [--until ISO] [--format {text,json}]` — summarize events, selected cost, and per-adapter coverage gaps.
+- `milton accounting [--sample] [--since WINDOW] [--until ISO] [--format {text,json}]` — canonical monetary projection separating marginal, notional, included, and unclassified amounts with exact-key deduplication precedence.
+- `milton efficiency [--sample] [--since WINDOW] [--until ISO] [--adapter NAME] [--oversized-tool-chars N] [--top N] [--format {text,json}]` — token, cache-hit, reasoning, and tool-output efficiency projection.
 - `milton cost --per-outcome [--since WINDOW] [--until ISO] [--outcome-type TYPE] [--notional] [--prices PATH] [--format {text,json}]` — reconcile selected costs to typed outcomes (`--notional` values unpriced usage at built-in list prices without turning it into a charge).
 - `milton activity NAMESPACE=VALUE [--max-depth N] [--format {text,json}]` — project all events, costs, outcomes, and coverage gaps connected to one native identity (e.g. `fab.job=JOB_ID`).
 - `milton relations show NAMESPACE=VALUE [--direction {both,outbound,inbound}] [--predicate KIND] [--max-depth N] [--format {text,json}]` — traverse typed directed work relations separately from identity crosswalks.
@@ -90,7 +100,7 @@ with MiltonStore(Path(".milton/events.db")) as store:
 ## Common Pitfalls
 
 1. **Distribution vs CLI name:** Install `milton-ai` (`uvx --from milton-ai milton`), not bare `milton` (an unrelated PyPI project).
-2. **Initialize first:** Query commands (`report`, `accounting`, `efficiency`) exit `2` if `.milton/events.db` does not exist — run `milton init` first.
+2. **Initialize first (or use `--sample`):** Query commands (`report`, `accounting`, `efficiency`) exit `2` if `.milton/events.db` does not exist — run `milton init` first, or pass `--sample` for bundled synthetic data.
 3. **`cost` requires `--per-outcome`:** `milton cost` requires `--per-outcome` explicitly; use `milton accounting` for overall spend.
 4. **`$0` on subscription logs is intentional:** Claude Code / Codex transcripts report tokens without USD charges, so `accounting` reports `$0` rather than guessing; pass `--notional` to `milton cost --per-outcome` for list-price estimates.
 5. **Explicit `--source` for custom paths:** Pass repeatable `--source ADAPTER=PATH` (e.g. `--source claude-code=/path/to/projects`) to override default local discovery roots.
