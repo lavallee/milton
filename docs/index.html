@@ -3,70 +3,716 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Milton turns local LLM-agent exhaust into conservative accounting, attribution, and graded operational findings.">
-  <title>Milton — understand what your agents did</title>
+  <title>Milton — Understand what your coding agents actually did</title>
+  <meta name="description" content="Understand what your coding agents actually did — without cloud telemetry or invented costs. Local-first accounting, exact-key attribution, and graded operational findings over Claude Code, Codex, Pi, and Git exhaust.">
+  <link rel="canonical" href="https://lavallee.github.io/milton/">
+  <link rel="alternate" type="text/markdown" href="https://raw.githubusercontent.com/lavallee/milton/main/llms.txt" title="LLM-friendly documentation">
+
+  <!-- Open Graph -->
+  <meta property="og:title" content="Milton — Understand what your coding agents actually did">
+  <meta property="og:description" content="Local-first accounting, exact-key attribution, and graded operational findings over Claude Code, Codex, Pi, and Git exhaust — without cloud telemetry or invented costs.">
+  <meta property="og:url" content="https://lavallee.github.io/milton/">
+  <meta property="og:type" content="website">
+
+  <!-- Twitter Card -->
+  <meta name="twitter:card" content="summary">
+  <meta name="twitter:title" content="Milton — Understand what your coding agents actually did">
+  <meta name="twitter:description" content="Local-first accounting, exact-key attribution, and graded operational findings over coding-agent exhaust — zero runtime deps, zero cloud telemetry.">
+
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
-  <main>
-    <p class="eyebrow">Milton / v0.2.3</p>
-    <h1>Understand what your agents actually did.</h1>
-    <p class="lede">Milton reads the traces, receipts, ledgers, and Git history
-      you already have. It joins work across layers without inventing custody,
-      separates reported from computed cost, and turns repeated evidence into
-      findings you can inspect and grade.</p>
+  <header class="site-header">
+    <div class="header-inner">
+      <a class="brand" href="#top">
+        <span class="brand-mark" aria-hidden="true">m</span>
+        <span>milton</span>
+        <span class="version-badge">v0.2.3</span>
+      </a>
+      <nav class="header-nav" aria-label="Section navigation">
+        <a href="#architecture" class="hide-sm">Architecture</a>
+        <a href="#compare" class="hide-sm">Compare</a>
+        <a href="#quickstart" class="hide-sm">Quickstart</a>
+        <a href="https://github.com/lavallee/milton">GitHub</a>
+        <a href="https://pypi.org/project/milton-ai/">PyPI</a>
+        <a href="https://raw.githubusercontent.com/lavallee/milton/main/llms.txt">llms.txt</a>
+        <button type="button" class="theme-btn" id="theme-toggle" aria-label="Toggle color theme">theme</button>
+      </nav>
+    </div>
+  </header>
 
-    <nav class="actions" aria-label="Primary links">
-      <a href="https://github.com/lavallee/milton">Source on GitHub</a>
-      <a href="https://pypi.org/project/milton-ai/">Package on PyPI</a>
-      <a href="https://github.com/lavallee/milton/blob/main/llms.txt">llms.txt</a>
-    </nav>
+  <main id="top">
+    <!-- Viewport 1: Pitch + Copyable Command + Live Verified Terminal Proof -->
+    <section class="hero" aria-label="Introduction">
+      <div class="hero-top">
+        <div class="hero-meta">
+          <span class="version-badge">v0.2.3</span>
+          <span class="hero-pill">Python 3.12+</span>
+          <span class="hero-pill">Zero runtime deps</span>
+          <span class="hero-pill">Local SQLite · MIT</span>
+        </div>
+        <h1>Understand what your coding agents actually did — without cloud telemetry or invented costs.</h1>
+        <p class="lede">
+          Milton reads the local transcripts, receipts, ledgers, and Git history your agents already write.
+          It separates reported from computed cost, joins work across layers only on exact shared keys,
+          and turns repeated evidence into graded findings you can audit.
+        </p>
+      </div>
 
-    <pre class="terminal"><code>uv tool install milton-ai   # or: uvx --from milton-ai milton --version
+      <div class="hero-actions">
+        <div class="cmd-bar" role="region" aria-label="Quickstart command">
+          <code><span class="cmd-prompt" aria-hidden="true">$</span><span id="hero-cmd">uvx --from milton-ai milton report --sample</span></code>
+          <button type="button" class="copy-btn" data-copy-target="hero-cmd" aria-label="Copy sample command">Copy</button>
+        </div>
+        <nav class="primary-links" aria-label="Primary links">
+          <a class="btn btn-primary" href="https://github.com/lavallee/milton">GitHub</a>
+          <a class="btn" href="https://pypi.org/project/milton-ai/">PyPI</a>
+          <a class="btn btn-mono" href="https://raw.githubusercontent.com/lavallee/milton/main/llms.txt">llms.txt</a>
+        </nav>
+      </div>
+
+      <!-- Interactive Tabbed Terminal Proof -->
+      <div class="terminal-proof" aria-label="Verified sample command outputs">
+        <div class="terminal-header">
+          <div class="terminal-left">
+            <span class="window-dots" aria-hidden="true"><span></span><span></span><span></span></span>
+            <div class="tablist" role="tablist" aria-label="Milton CLI views">
+              <button type="button" class="tab-btn" role="tab" id="tab-report" aria-selected="true" aria-controls="panel-report" data-cmd="uvx --from milton-ai milton report --sample">report</button>
+              <button type="button" class="tab-btn" role="tab" id="tab-accounting" aria-selected="false" aria-controls="panel-accounting" tabindex="-1" data-cmd="uvx --from milton-ai milton accounting --sample">accounting</button>
+              <button type="button" class="tab-btn" role="tab" id="tab-efficiency" aria-selected="false" aria-controls="panel-efficiency" tabindex="-1" data-cmd="uvx --from milton-ai milton efficiency --sample">efficiency</button>
+              <button type="button" class="tab-btn" role="tab" id="tab-json" aria-selected="false" aria-controls="panel-json" tabindex="-1" data-cmd="uvx --from milton-ai milton report --sample --format json">report --format json</button>
+            </div>
+          </div>
+          <div class="terminal-actions">
+            <button type="button" class="copy-btn" id="copy-active-cmd">Copy cmd</button>
+            <button type="button" class="copy-btn" id="copy-active-output">Copy output</button>
+          </div>
+        </div>
+
+        <div class="terminal-cmd-strip">
+          <code><span class="cmd-prompt" aria-hidden="true">$</span><span id="active-terminal-cmd">uvx --from milton-ai milton report --sample</span></code>
+          <span class="verified-tag">verified · v0.2.3 --sample</span>
+        </div>
+
+        <pre class="terminal-body" id="panel-report" role="tabpanel" aria-labelledby="tab-report"><code>Milton report
+
+Period: 2026-07-17T14:00:00Z to 2026-07-17T16:00:09Z
+Events: 18
+Selected cost observations: $0.0842
+
+Sources:
+  claude-code: 8 events, $0
+    coverage gaps: cost.amount_usd:unavailable (2), cost.pricing_version:unavailable (2), cost.reasoning_tokens:unavailable (2), session.status:unavailable (1), tool-call.error:unavailable (1), tool-call.input:redacted (1), tool-call.output:redacted (1), turn.content:redacted (2)
+  codex: 5 events, $0
+    coverage gaps: cost.amount_usd:unavailable (1), cost.cache_write_tokens:unavailable (1), cost.pricing_version:unavailable (1), session.status:unavailable (1), tool-call.error:unavailable (1), tool-call.input:redacted (1), tool-call.output:redacted (1), turn.content:redacted (1)
+  pi: 5 events, $0.0842
+    coverage gaps: cost.pricing_version:unavailable (2), session.status:unavailable (1)
+
+Ingestion coverage:
+  claude-code: ok; 1 read, 0 unchanged, 0 failed
+  codex: ok; 1 read, 0 unchanged, 0 failed
+  pi: ok; 1 read, 0 unchanged, 0 failed</code></pre>
+
+        <pre class="terminal-body" id="panel-accounting" role="tabpanel" aria-labelledby="tab-accounting" hidden><code>Milton accounting
+
+Marginal cost: $0
+Notional cost: $0
+Included cost: $0
+Unclassified cost: $0.0842
+Raw observed amounts: $0.0842
+Selected observation total: $0.0842
+
+Cost events: 5; amounts present: 2
+Rollup events excluded from monetary selection: 0
+Exact duplicate observations suppressed: 0 ($0.0000)
+Accounting keys: 0 shared, 2 source-local, 0 missing/unknown
+Precedence: reported.actual &gt; computed.actual &gt; unknown.actual &gt; reported.estimated &gt; computed.estimated &gt; unknown.estimated &gt; reported.unknown &gt; computed.unknown &gt; unknown.unknown
+
+Caution: source-local and missing keys cannot prove cross-source equivalence, so Milton does not deduplicate them by timestamp or token count.</code></pre>
+
+        <pre class="terminal-body" id="panel-efficiency" role="tabpanel" aria-labelledby="tab-efficiency" hidden><code>Milton Efficiency Projection
+Period: 2026-07-17T14:00:00Z .. 2026-07-17T16:00:09Z
+Overall: calls=5 sessions=3 fresh=13,080 cached=68,100 cache_hit=85.8% out=1,830 reasoning=210 (11.5%)
+Tools: calls=2 failures=0 oversized(&gt;=10,000c)=0 output_chars=85
+
+By adapter:
+  pi             calls=     2 sess=   1 fresh=       6,470 cache_hit=87.5% out=       920 tool_fail=   0 oversized=   0
+  claude-code    calls=     2 sess=   1 fresh=       5,000 cache_hit=85.3% out=       500 tool_fail=   0 oversized=   0
+  codex          calls=     1 sess=   1 fresh=       1,610 cache_hit=71.4% out=       410 tool_fail=   0 oversized=   0
+
+Top models by fresh token burn:
+  pi           claude-sonnet-4-6              calls=     2 fresh=       6,470 cache_hit=87.5% out=       920 reas=      120
+  claude-code  claude-sonnet-5-5              calls=     2 fresh=       5,000 cache_hit=85.3% out=       500 reas=        0
+  codex        gpt-6.2-sol                    calls=     1 fresh=       1,610 cache_hit=71.4% out=       410 reas=       90
+
+Top sessions by fresh token burn:
+  evt_f46d5cda149925290f5707cc pi          proj=demo-app           fresh=     6,470 cache_hit=87.5% turns=   0 tools=   0 oversized=  0
+  evt_1a6baeab87215964d8d442fa claude-code proj=demo-app           fresh=     5,000 cache_hit=85.3% turns=   2 tools=   1 oversized=  0
+  evt_a46b285f222594dbaa8d4fd7 codex       proj=demo-app           fresh=     1,610 cache_hit=71.4% turns=   1 tools=   1 oversized=  0
+
+Top tools by output volume:
+  codex        exec                     calls=     1 fail=   0 ( 0.0%) oversized=   0 chars=          65
+  claude-code  Bash                     calls=     1 fail=   0 ( 0.0%) oversized=   0 chars=          20</code></pre>
+
+        <pre class="terminal-body" id="panel-json" role="tabpanel" aria-labelledby="tab-json" hidden><code>{
+  "accounting": {
+    "amounts_usd": {
+      "by_basis": {
+        "computed": "0.0356",
+        "reported": "0.0486",
+        "unknown": "0"
+      },
+      "by_kind": {
+        "included": "0",
+        "marginal": "0",
+        "notional": "0",
+        "unknown": "0.0842"
+      },
+      "raw_observed": "0.0842",
+      "selected_observations": "0.0842",
+      "suppressed_exact_duplicates": "0.0000"
+    },
+    "authority_tiebreak": [
+      "provider",
+      "somm",
+      "hermes",
+      "opencode",
+      "claude-code",
+      "codex"
+    ],
+    "duplicate_decisions": [],
+    "key_coverage": {
+      "shared": 0,
+      "source_local": 2,
+      "unknown_or_missing": 0
+    },
+    "observations": {
+      "amount_unavailable": 3,
+      "cost_events": 5,
+      "excluded_rollups": 0,
+      "selected": 2,
+      "suppressed_exact_duplicates": 0,
+      "with_amount": 2
+    },
+    "precedence": [
+      "reported.actual",
+      "computed.actual",
+      "unknown.actual",
+      "reported.estimated",
+      "computed.estimated",
+      "unknown.estimated",
+      "reported.unknown",
+      "computed.unknown",
+      "unknown.unknown"
+    ],
+    "schema_version": 1
+  },
+  "adapters": {
+    "claude-code": {
+      "cost_usd": "0",
+      "coverage": {
+        "inferred": 4,
+        "recovered": 41,
+        "redacted": 4,
+        "unavailable": 8
+      },
+      "events": 8,
+      "gaps": {
+        "cost.amount_usd:unavailable": 2,
+        "cost.pricing_version:unavailable": 2,
+        "cost.reasoning_tokens:unavailable": 2,
+        "session.status:unavailable": 1,
+        "tool-call.error:unavailable": 1,
+        "tool-call.input:redacted": 1,
+        "tool-call.output:redacted": 1,
+        "turn.content:redacted": 2
+      },
+      "tokens": {
+        "cache_write": 600,
+        "cached_input": 26200,
+        "input": 3900,
+        "output": 500,
+        "reasoning": 0
+      }
+    },
+    "codex": {
+      "cost_usd": "0",
+      "coverage": {
+        "inferred": 2,
+        "recovered": 22,
+        "redacted": 3,
+        "unavailable": 5
+      },
+      "events": 5,
+      "gaps": {
+        "cost.amount_usd:unavailable": 1,
+        "cost.cache_write_tokens:unavailable": 1,
+        "cost.pricing_version:unavailable": 1,
+        "session.status:unavailable": 1,
+        "tool-call.error:unavailable": 1,
+        "tool-call.input:redacted": 1,
+        "tool-call.output:redacted": 1,
+        "turn.content:redacted": 1
+      },
+      "tokens": {
+        "cache_write": 0,
+        "cached_input": 3000,
+        "input": 4200,
+        "output": 410,
+        "reasoning": 90
+      }
+    },
+    "pi": {
+      "cost_usd": "0.0842",
+      "coverage": {
+        "recovered": 41,
+        "unavailable": 3
+      },
+      "events": 5,
+      "gaps": {
+        "cost.pricing_version:unavailable": 2,
+        "session.status:unavailable": 1
+      },
+      "tokens": {
+        "cache_write": 1200,
+        "cached_input": 38900,
+        "input": 4350,
+        "output": 920,
+        "reasoning": 120
+      }
+    }
+  },
+  "by_kind": {
+    "cost": 5,
+    "model-call": 4,
+    "outcome": 1,
+    "session": 3,
+    "tool-call": 2,
+    "turn": 3
+  },
+  "cost_usd": "0.0842",
+  "event_count": 18,
+  "period": {
+    "end": "2026-07-17T16:00:09Z",
+    "start": "2026-07-17T14:00:00Z"
+  },
+  "schema_version": 1,
+  "source_coverage": {
+    "claude-code": {
+      "last_ingested_at": "2026-12-12T18:45:30.314615Z",
+      "malformed_records": 0,
+      "source_records": 4,
+      "sources": {
+        "discovered": 1,
+        "failed": 0,
+        "outside_window": 0,
+        "read": 1,
+        "unchanged": 0
+      },
+      "status": "ok",
+      "window": {
+        "since": null,
+        "until_exclusive": null
+      }
+    },
+    "codex": {
+      "last_ingested_at": "2026-12-12T18:45:30.458447Z",
+      "malformed_records": 0,
+      "source_records": 7,
+      "sources": {
+        "discovered": 1,
+        "failed": 0,
+        "outside_window": 0,
+        "read": 1,
+        "unchanged": 0
+      },
+      "status": "ok",
+      "window": {
+        "since": null,
+        "until_exclusive": null
+      }
+    },
+    "pi": {
+      "last_ingested_at": "2026-12-12T18:45:30.754564Z",
+      "malformed_records": 0,
+      "source_records": 3,
+      "sources": {
+        "discovered": 1,
+        "failed": 0,
+        "outside_window": 0,
+        "read": 1,
+        "unchanged": 0
+      },
+      "status": "ok",
+      "window": {
+        "since": null,
+        "until_exclusive": null
+      }
+    }
+  }
+}</code></pre>
+
+        <div class="terminal-note">
+          <span>Runs offline against bundled synthetic Claude Code, Codex, and Pi fixtures.</span>
+          <span>No API keys · Never touches your home directory</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- Inline SVG Architecture Diagram -->
+    <section class="section" id="architecture" aria-labelledby="arch-heading">
+      <div class="section-head">
+        <p class="section-kicker">Custody pipeline</p>
+        <h2 id="arch-heading">Four deterministic stages from raw agent exhaust to graded findings</h2>
+        <p>Every projection preserves native coordinates, declares missing fields as coverage gaps, and abstains when the evidence does not prove a join.</p>
+      </div>
+
+      <div class="arch-card">
+        <svg class="arch-svg" viewBox="0 0 1000 228" role="img" aria-labelledby="svg-arch-title svg-arch-desc" xmlns="http://www.w3.org/2000/svg">
+          <title id="svg-arch-title">Milton four-stage custody flow</title>
+          <desc id="svg-arch-desc">Stage 1: Local Agent Exhaust (Claude Code, Codex, Pi) flows into Stage 2: Conservative Ledger (Reported vs. Computed), then Stage 3: Exact-Key Attribution Joins, and finally Stage 4: Graded Operational Findings.</desc>
+          <defs>
+            <marker id="arrow" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+              <path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="var(--accent)"/>
+            </marker>
+          </defs>
+
+          <!-- Connectors -->
+          <line x1="226" y1="112" x2="258" y2="112" stroke="var(--accent)" stroke-width="2" marker-end="url(#arrow)"/>
+          <line x1="484" y1="112" x2="516" y2="112" stroke="var(--accent)" stroke-width="2" marker-end="url(#arrow)"/>
+          <line x1="742" y1="112" x2="774" y2="112" stroke="var(--accent)" stroke-width="2" marker-end="url(#arrow)"/>
+
+          <!-- Stage 1 -->
+          <g transform="translate(8, 16)">
+            <rect width="218" height="196" rx="10" fill="var(--surface-2)" stroke="var(--border-strong)" stroke-width="1.25"/>
+            <rect x="14" y="14" width="32" height="20" rx="4" fill="var(--accent-soft)" stroke="var(--accent-border)" stroke-width="1"/>
+            <text x="30" y="28" text-anchor="middle" font-family="ui-monospace, monospace" font-size="11" font-weight="700" fill="var(--accent)">01</text>
+            <text x="54" y="28" font-family="ui-monospace, monospace" font-size="10.5" fill="var(--ink-muted)">READ-ONLY ADAPTERS</text>
+            <text x="14" y="58" font-family="ui-sans-serif, system-ui, sans-serif" font-size="15" font-weight="700" fill="var(--ink)">Local Agent Exhaust</text>
+            <text x="14" y="79" font-family="ui-monospace, monospace" font-size="11.5" fill="var(--accent)">Claude Code / Codex / Pi</text>
+            <line x1="14" y1="94" x2="204" y2="94" stroke="var(--border)" stroke-width="1"/>
+            <text x="14" y="114" font-family="ui-sans-serif, system-ui, sans-serif" font-size="12" fill="var(--ink-muted)">• OpenCode, Hermes, Git</text>
+            <text x="14" y="134" font-family="ui-sans-serif, system-ui, sans-serif" font-size="12" fill="var(--ink-muted)">• Optional runner &amp; gateway logs</text>
+            <text x="14" y="154" font-family="ui-sans-serif, system-ui, sans-serif" font-size="12" fill="var(--ink-muted)">• Isolated per-adapter failures</text>
+            <text x="14" y="178" font-family="ui-monospace, monospace" font-size="10.5" fill="var(--ink-muted)">bodies hashed by default</text>
+          </g>
+
+          <!-- Stage 2 -->
+          <g transform="translate(266, 16)">
+            <rect width="218" height="196" rx="10" fill="var(--surface-2)" stroke="var(--border-strong)" stroke-width="1.25"/>
+            <rect x="14" y="14" width="32" height="20" rx="4" fill="var(--accent-soft)" stroke="var(--accent-border)" stroke-width="1"/>
+            <text x="30" y="28" text-anchor="middle" font-family="ui-monospace, monospace" font-size="11" font-weight="700" fill="var(--accent)">02</text>
+            <text x="54" y="28" font-family="ui-monospace, monospace" font-size="10.5" fill="var(--ink-muted)">SQLITE EVENT STORE</text>
+            <text x="14" y="58" font-family="ui-sans-serif, system-ui, sans-serif" font-size="15" font-weight="700" fill="var(--ink)">Conservative Ledger</text>
+            <text x="14" y="79" font-family="ui-monospace, monospace" font-size="11.5" fill="var(--accent)">Reported vs. Computed</text>
+            <line x1="14" y1="94" x2="204" y2="94" stroke="var(--border)" stroke-width="1"/>
+            <text x="14" y="114" font-family="ui-sans-serif, system-ui, sans-serif" font-size="12" fill="var(--ink-muted)">• Marginal vs. notional USD</text>
+            <text x="14" y="134" font-family="ui-sans-serif, system-ui, sans-serif" font-size="12" fill="var(--ink-muted)">• Explicit coverage gap counts</text>
+            <text x="14" y="154" font-family="ui-sans-serif, system-ui, sans-serif" font-size="12" fill="var(--ink-muted)">• Idempotent ingest, fail-closed</text>
+            <text x="14" y="178" font-family="ui-monospace, monospace" font-size="10.5" fill="var(--ink-muted)">.milton/events.db</text>
+          </g>
+
+          <!-- Stage 3 -->
+          <g transform="translate(524, 16)">
+            <rect width="218" height="196" rx="10" fill="var(--surface-2)" stroke="var(--border-strong)" stroke-width="1.25"/>
+            <rect x="14" y="14" width="32" height="20" rx="4" fill="var(--accent-soft)" stroke="var(--accent-border)" stroke-width="1"/>
+            <text x="30" y="28" text-anchor="middle" font-family="ui-monospace, monospace" font-size="11" font-weight="700" fill="var(--accent)">03</text>
+            <text x="54" y="28" font-family="ui-monospace, monospace" font-size="10.5" fill="var(--ink-muted)">CROSS-LAYER GRAPH</text>
+            <text x="14" y="58" font-family="ui-sans-serif, system-ui, sans-serif" font-size="15" font-weight="700" fill="var(--ink)">Exact-Key Attribution</text>
+            <text x="14" y="79" font-family="ui-monospace, monospace" font-size="11.5" fill="var(--accent)">No Heuristic Guessing</text>
+            <line x1="14" y1="94" x2="204" y2="94" stroke="var(--border)" stroke-width="1"/>
+            <text x="14" y="114" font-family="ui-sans-serif, system-ui, sans-serif" font-size="12" fill="var(--ink-muted)">• Crosswalks ≠ work relations</text>
+            <text x="14" y="134" font-family="ui-sans-serif, system-ui, sans-serif" font-size="12" fill="var(--ink-muted)">• Model call → runner → commit</text>
+            <text x="14" y="154" font-family="ui-sans-serif, system-ui, sans-serif" font-size="12" fill="var(--ink-muted)">• Ambiguity stays inspectable</text>
+            <text x="14" y="178" font-family="ui-monospace, monospace" font-size="10.5" fill="var(--ink-muted)">abstains without exact key</text>
+          </g>
+
+          <!-- Stage 4 -->
+          <g transform="translate(782, 16)">
+            <rect width="210" height="196" rx="10" fill="var(--accent-soft)" stroke="var(--accent-border)" stroke-width="1.5"/>
+            <rect x="14" y="14" width="32" height="20" rx="4" fill="var(--surface)" stroke="var(--accent-border)" stroke-width="1"/>
+            <text x="30" y="28" text-anchor="middle" font-family="ui-monospace, monospace" font-size="11" font-weight="700" fill="var(--accent)">04</text>
+            <text x="54" y="28" font-family="ui-monospace, monospace" font-size="10.5" fill="var(--accent)">EVIDENCE-BOUND</text>
+            <text x="14" y="58" font-family="ui-sans-serif, system-ui, sans-serif" font-size="15" font-weight="700" fill="var(--ink)">Graded Findings</text>
+            <text x="14" y="79" font-family="ui-monospace, monospace" font-size="11.5" fill="var(--accent)">lead → candidate → corroborated</text>
+            <line x1="14" y1="94" x2="196" y2="94" stroke="var(--accent-border)" stroke-width="1"/>
+            <text x="14" y="114" font-family="ui-sans-serif, system-ui, sans-serif" font-size="12" fill="var(--ink)">• Failure motifs &amp; stalls</text>
+            <text x="14" y="134" font-family="ui-sans-serif, system-ui, sans-serif" font-size="12" fill="var(--ink)">• Procedure candidates</text>
+            <text x="14" y="154" font-family="ui-sans-serif, system-ui, sans-serif" font-size="12" fill="var(--ink)">• Memory read-back hygiene</text>
+            <text x="14" y="178" font-family="ui-monospace, monospace" font-size="10.5" fill="var(--accent)">.milton/findings.jsonl</text>
+          </g>
+        </svg>
+
+        <div class="arch-caption">
+          <span><strong>Privacy boundary:</strong> Transcript, tool, and commit bodies are hashed and redacted unless <code>--content full</code> is explicitly passed.</span>
+          <span><strong>Multi-host ready:</strong> <code>milton fleet collect</code> copies metadata-only normalized stores for <code>milton serve</code>.</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- Core Guarantees -->
+    <section class="section" aria-labelledby="guarantees-heading">
+      <div class="section-head">
+        <p class="section-kicker">Design guarantees</p>
+        <h2 id="guarantees-heading">Built for engineers who check the math</h2>
+      </div>
+      <div class="cap-grid">
+        <article class="cap-card">
+          <span class="cap-tag">accounting</span>
+          <h3>Reported ≠ Computed</h3>
+          <p>Marginal, notional, included, and unclassified amounts stay separate. Exact shared accounting keys—never timestamps or similar totals—govern deduplication.</p>
+        </article>
+        <article class="cap-card">
+          <span class="cap-tag">attribution</span>
+          <h3>Cost per outcome, not per token</h3>
+          <p>Trace model calls through sessions, runners, and Git commits with explicit coverage gaps and ambiguity counts instead of silent heuristics.</p>
+        </article>
+        <article class="cap-card">
+          <span class="cap-tag">findings</span>
+          <h3>Graded or it's slop</h3>
+          <p>Failure motifs, procedure candidates, and memory-hygiene audits carry typed evidence refs, sample floors, and append-only review receipts.</p>
+        </article>
+        <article class="cap-card">
+          <span class="cap-tag">runtime</span>
+          <h3>Zero deps, zero daemon</h3>
+          <p>Pure Python 3.12+ stdlib and local SQLite. Starts no background service, never sits in your request hot path, and sends nothing off the machine.</p>
+        </article>
+      </div>
+    </section>
+
+    <!-- Honest 4-Row Comparison Table -->
+    <section class="section" id="compare" aria-labelledby="compare-heading">
+      <div class="section-head">
+        <p class="section-kicker">Honest trade-offs</p>
+        <h2 id="compare-heading">When to use Milton — and when to choose something else</h2>
+        <p>Milton is intentionally narrow. Pick the tool that matches the job you actually have.</p>
+      </div>
+
+      <div class="table-wrap">
+        <table class="compare-table">
+          <thead>
+            <tr>
+              <th scope="col">Tool</th>
+              <th scope="col">Scope &amp; sources</th>
+              <th scope="col">Cost &amp; custody model</th>
+              <th scope="col">When to choose it</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr class="is-milton">
+              <td>Milton</td>
+              <td>Multi-agent local exhaust: Claude Code, Codex, Pi, OpenCode, Hermes, Git, plus optional runner &amp; gateway receipts.</td>
+              <td>Local SQLite, zero runtime deps. Separates reported vs. computed cost, declares coverage gaps, deduplicates only on exact keys, emits graded findings.</td>
+              <td><strong>Choose Milton</strong> when you use multiple coding agents locally and want conservative cross-agent accounting, outcome attribution, and auditable findings with zero cloud telemetry.</td>
+            </tr>
+            <tr>
+              <td><code>ccusage</code></td>
+              <td>Claude Code local JSONL transcripts (single-harness focus).</td>
+              <td>Fast CLI aggregation with built-in token pricing tables to estimate daily and monthly USD spend.</td>
+              <td><strong>Choose <code>ccusage</code></strong> when you work primarily in Claude Code and want an instant, zero-friction daily/monthly spend table without cross-agent joins or finding ledgers.</td>
+            </tr>
+            <tr>
+              <td>Cloud LLM Observability<br><small>(Langfuse / Phoenix)</small></td>
+              <td>Production LLM applications instrumented via SDKs or OpenTelemetry spans.</td>
+              <td>Server or hosted platform storing full traces, prompt versions, latency metrics, and team-wide online evaluations.</td>
+              <td><strong>Choose Langfuse or Phoenix</strong> when you operate a deployed LLM product and need live request tracing, shared team dashboards, prompt management, and alerting.</td>
+            </tr>
+            <tr>
+              <td>Raw JSONL Logs<br><small>(<code>jq</code> / scripts)</small></td>
+              <td>Native session files under <code>~/.claude</code>, <code>~/.codex</code>, etc.</td>
+              <td>Unnormalized source records with zero schema layer, zero caching, and full raw payload visibility.</td>
+              <td><strong>Choose raw JSONL logs</strong> when you are debugging one specific broken turn right now and just need to grep the exact payload without longitudinal history.</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- Local Quickstart -->
+    <section class="section" id="quickstart" aria-labelledby="quickstart-heading">
+      <div class="section-head">
+        <p class="section-kicker">Run on your own exhaust</p>
+        <h2 id="quickstart-heading">From zero-install preview to local 7-day audit</h2>
+      </div>
+
+      <div class="quickstart-grid">
+        <div class="code-card">
+          <div class="code-card-head">
+            <span>1. Install &amp; scan local stores</span>
+            <button type="button" class="copy-btn" data-copy-target="qs-local">Copy</button>
+          </div>
+          <pre><code id="qs-local">uv tool install milton-ai   # or: pip install milton-ai
 milton init
 milton scan --since 7d
+milton report --since 7d
 milton accounting --since 7d
 milton efficiency --since 7d</code></pre>
+        </div>
 
-    <section class="grid" aria-label="Capabilities">
-      <article>
-        <h2>Conservative accounting</h2>
-        <p>Reported and computed amounts stay visible. Exact shared keys—not
-          adjacency or similar totals—control deduplication.</p>
-      </article>
-      <article>
-        <h2>Outcome attribution</h2>
-        <p>Inspect the path from model call through runner and work registry to
-          shipped outcome, including ambiguity and coverage gaps.</p>
-      </article>
-      <article>
-        <h2>Graded findings</h2>
-        <p>Failure motifs, procedure candidates, and memory-hygiene leads carry
-          bounded evidence, review state, and expiry.</p>
-      </article>
-      <article>
-        <h2>Local by default</h2>
-        <p>The dependency-free core starts no service, sends no telemetry, and
-          hashes transcript content unless full recovery is requested.</p>
-      </article>
+        <div class="code-card">
+          <div class="code-card-head">
+            <span>2. Multi-host fleet &amp; local dashboard</span>
+            <button type="button" class="copy-btn" data-copy-target="qs-fleet">Copy</button>
+          </div>
+          <pre><code id="qs-fleet"># Collect metadata-only snapshots across machines
+milton fleet collect --hosts hosts.toml --out .milton/fleet
+
+# Inspect in a read-only local web dashboard
+milton serve --fleet .milton/fleet --port 8917</code></pre>
+        </div>
+      </div>
+
+      <aside class="principle">
+        <strong>Traceability is the product.</strong> Milton associates identities separately from directed work relations,
+        preserves native coordinates, and abstains when the evidence does not support a join.
+      </aside>
     </section>
 
-    <aside class="principle">
-      <strong>Traceability is the product.</strong> Milton associates identities
-      separately from directed work relations, preserves native coordinates,
-      and abstains when the evidence does not support a join.
-    </aside>
-
-    <section class="status">
-      <p><strong>Status:</strong> v0.2.3 pre-alpha release. The deterministic foundation,
-        read-only adapters, accounting, attribution, append-only finding
-        review, and one evaluated procedure-return loop are implemented. 0.2
-        adds multi-host fleet collection, a read-only dashboard, cross-host
-        outcome joins, and notional list-price valuation of unpriced usage. Some
-        finding generators remain deliberately offline or narrowed until their
-        held-out evidence is strong enough.</p>
-      <p>Python 3.12+ · MIT licensed · dependency-free runtime core</p>
-    </section>
+    <footer class="site-footer">
+      <nav class="footer-links" aria-label="Documentation links">
+        <a href="https://github.com/lavallee/milton">GitHub</a>
+        <a href="https://pypi.org/project/milton-ai/">PyPI (milton-ai)</a>
+        <a href="https://raw.githubusercontent.com/lavallee/milton/main/llms.txt">llms.txt</a>
+        <a href="https://github.com/lavallee/milton/blob/main/CHANGELOG.md">Changelog</a>
+        <a href="https://github.com/lavallee/milton/blob/main/docs/adapters.md">Adapters</a>
+        <a href="https://github.com/lavallee/milton/blob/main/docs/accounting.md">Accounting</a>
+        <a href="https://github.com/lavallee/milton/blob/main/docs/outcome-attribution.md">Attribution</a>
+        <a href="https://github.com/lavallee/milton/blob/main/docs/findings.md">Findings</a>
+        <a href="https://github.com/lavallee/milton/blob/main/docs/fleet.md">Fleet</a>
+      </nav>
+      <div class="footer-meta">
+        <span>Milton v0.2.3 · Pre-alpha · Python 3.12+ · Zero runtime dependencies · MIT License</span>
+        <span>Static site · Zero CDN dependencies · Zero tracking</span>
+      </div>
+    </footer>
   </main>
+
+  <script>
+    (function () {
+      var tabs = Array.prototype.slice.call(document.querySelectorAll('[role="tab"]'));
+      var cmdDisplay = document.getElementById('active-terminal-cmd');
+      var copyActiveCmdBtn = document.getElementById('copy-active-cmd');
+      var copyActiveOutBtn = document.getElementById('copy-active-output');
+
+      function copyText(text, btn) {
+        var original = btn.dataset.originalLabel || btn.textContent;
+        btn.dataset.originalLabel = original;
+        function done() {
+          btn.textContent = 'Copied';
+          btn.setAttribute('data-copied', 'true');
+          window.setTimeout(function () {
+            btn.textContent = original;
+            btn.removeAttribute('data-copied');
+          }, 1500);
+        }
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(text).then(done, function () {
+            fallbackCopy(text);
+            done();
+          });
+        } else {
+          fallbackCopy(text);
+          done();
+        }
+      }
+
+      function fallbackCopy(text) {
+        var ta = document.createElement('textarea');
+        ta.value = text;
+        ta.setAttribute('readonly', '');
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        try { document.execCommand('copy'); } catch (_) {}
+        document.body.removeChild(ta);
+      }
+
+      function activateTab(tab) {
+        tabs.forEach(function (t) {
+          var selected = t === tab;
+          t.setAttribute('aria-selected', selected ? 'true' : 'false');
+          t.tabIndex = selected ? 0 : -1;
+          var panel = document.getElementById(t.getAttribute('aria-controls'));
+          if (panel) {
+            panel.hidden = !selected;
+          }
+        });
+        if (cmdDisplay && tab.dataset.cmd) {
+          cmdDisplay.textContent = tab.dataset.cmd;
+        }
+      }
+
+      tabs.forEach(function (tab, idx) {
+        tab.addEventListener('click', function () {
+          activateTab(tab);
+        });
+        tab.addEventListener('keydown', function (e) {
+          if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+            e.preventDefault();
+            var next = e.key === 'ArrowRight'
+              ? (idx + 1) % tabs.length
+              : (idx - 1 + tabs.length) % tabs.length;
+            tabs[next].focus();
+            activateTab(tabs[next]);
+          }
+        });
+      });
+
+      document.querySelectorAll('[data-copy-target]').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          var target = document.getElementById(btn.getAttribute('data-copy-target'));
+          if (target) {
+            copyText(target.textContent.trim(), btn);
+          }
+        });
+      });
+
+      if (copyActiveCmdBtn && cmdDisplay) {
+        copyActiveCmdBtn.addEventListener('click', function () {
+          copyText(cmdDisplay.textContent.trim(), copyActiveCmdBtn);
+        });
+      }
+
+      if (copyActiveOutBtn) {
+        copyActiveOutBtn.addEventListener('click', function () {
+          var activeTab = tabs.find(function (t) { return t.getAttribute('aria-selected') === 'true'; });
+          if (!activeTab) return;
+          var panel = document.getElementById(activeTab.getAttribute('aria-controls'));
+          if (panel) {
+            copyText(panel.textContent, copyActiveOutBtn);
+          }
+        });
+      }
+
+      // Theme toggle respecting prefers-color-scheme
+      var themeBtn = document.getElementById('theme-toggle');
+      var root = document.documentElement;
+      function currentTheme() {
+        var explicit = root.getAttribute('data-theme');
+        if (explicit === 'dark' || explicit === 'light') return explicit;
+        return window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+      }
+      function updateThemeLabel() {
+        if (!themeBtn) return;
+        themeBtn.textContent = currentTheme() === 'dark' ? 'light' : 'dark';
+      }
+      try {
+        var saved = window.localStorage.getItem('milton-theme');
+        if (saved === 'dark' || saved === 'light') {
+          root.setAttribute('data-theme', saved);
+        }
+      } catch (_) {}
+      updateThemeLabel();
+      if (themeBtn) {
+        themeBtn.addEventListener('click', function () {
+          var next = currentTheme() === 'dark' ? 'light' : 'dark';
+          root.setAttribute('data-theme', next);
+          try { window.localStorage.setItem('milton-theme', next); } catch (_) {}
+          updateThemeLabel();
+        });
+      }
+    })();
+  </script>
 </body>
 </html>
