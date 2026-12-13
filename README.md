@@ -20,6 +20,8 @@ ledgers, git activity — normalizes it, and is being built to emit
   stored memories, rules, and skills are actually consulted, and which are
   write-only.
 
+![milton --sample demo](docs/demo.gif)
+
 ## Why
 
 Useful pieces of this product now exist elsewhere: proprietary platforms cluster
