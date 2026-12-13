@@ -1,0 +1,1141 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <script async src="https://www.googletagmanager.com/gtm.js?id=GTM-5KKW832H"></script>
+  <script>
+    window.dataLayer = window.dataLayer || [];
+    function gtag(){dataLayer.push(arguments);}
+    gtag('js', new Date());
+  </script>
+  <meta name="color-scheme" content="light dark">
+  <title>Milton Browser Analyzer — Inspect Claude Code, Codex &amp; Pi .jsonl Traces Locally</title>
+  <meta name="description" content="100% client-side drag-and-drop .jsonl analyzer for Claude Code, Codex, and Pi coding-agent exhaust. Inspect token burn, cache-hit ratio, and conservative reported vs. unpriced cost without uploading a single byte.">
+  <link rel="canonical" href="https://lavallee.github.io/milton/analyzer.html">
+  <link rel="alternate" type="text/markdown" href="https://raw.githubusercontent.com/lavallee/milton/main/llms.txt" title="LLM-friendly documentation">
+
+  <!-- Open Graph -->
+  <meta property="og:title" content="Milton Browser Analyzer — Local .jsonl Agent Exhaust Inspector">
+  <meta property="og:description" content="Drop any Claude Code, Codex, or Pi .jsonl trace to inspect model burn, cache-hit %, and conservative reported vs. unpriced cost. Runs 100% locally in your browser.">
+  <meta property="og:url" content="https://lavallee.github.io/milton/analyzer.html">
+  <meta property="og:type" content="website">
+
+  <!-- Twitter Card -->
+  <meta name="twitter:card" content="summary">
+  <meta name="twitter:title" content="Milton Browser Analyzer — Local .jsonl Agent Exhaust Inspector">
+  <meta name="twitter:description" content="100% client-side .jsonl analyzer for Claude Code, Codex, and Pi traces. Zero uploads, conservative cost accounting.">
+
+  <link rel="icon" type="image/svg+xml" href="lyra-forge-favicon.svg">
+  <link rel="stylesheet" href="admiralty-oss.css">
+  <style>
+    .adm-brand-mark { width: 24px; height: 24px; border-radius: 5px; flex-shrink: 0; }
+    .adm-nav-links a[aria-current="page"] { color: var(--white); text-decoration: underline; text-underline-offset: 0.3em; }
+    .adm-copy-btn[data-copied="true"] { border-color: var(--stbd); color: var(--stbd); }
+    .adm-kicker {
+      font: 500 12px/1.3 var(--data); letter-spacing: 0.08em; text-transform: uppercase;
+      color: var(--accent); margin: 0 0 8px;
+    }
+
+    /* Trust Pill in Viewport 1 */
+    .trust-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 9px;
+      padding: 7px 14px;
+      margin: 0 0 22px;
+      border-radius: 999px;
+      background: rgba(47, 174, 116, 0.14);
+      border: 1px solid var(--stbd);
+      color: var(--white);
+      font: 500 13px/1.3 var(--data);
+    }
+    .trust-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--stbd);
+      flex-shrink: 0;
+    }
+
+    /* Preset & Dropzone Workbench */
+    .workbench {
+      background: var(--night);
+      border: 1px solid var(--rule-d);
+      border-radius: var(--radius);
+      overflow: hidden;
+    }
+    .workbench-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 12px 16px;
+      background: var(--watch);
+      border-bottom: 1px solid var(--rule-d);
+      flex-wrap: wrap;
+    }
+    .preset-group {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .preset-label {
+      font: 500 11.5px/1.2 var(--data);
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--mist);
+      margin-right: 4px;
+    }
+    .preset-btn {
+      background: transparent;
+      color: var(--mist);
+      border: 1px solid var(--rule-d);
+      border-radius: var(--radius);
+      padding: 6px 11px;
+      font: 500 12.5px/1.2 var(--data);
+      cursor: pointer;
+    }
+    .preset-btn:hover { color: var(--white); border-color: var(--sounding); }
+    .preset-btn[aria-pressed="true"] {
+      background: var(--night);
+      color: var(--white);
+      border-color: var(--magenta-d);
+    }
+
+    .dropzone {
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      gap: 8px;
+      padding: 26px 20px;
+      margin: 16px;
+      border: 1.5px dashed var(--sounding);
+      border-radius: var(--radius);
+      background: rgba(19, 41, 74, 0.45);
+      color: var(--white);
+      cursor: pointer;
+      transition: border-color var(--dur), background var(--dur);
+    }
+    .dropzone:hover,
+    .dropzone.is-dragover {
+      border-color: var(--magenta-d);
+      background: rgba(240, 106, 168, 0.1);
+    }
+    .dropzone-title {
+      font: 600 15px/1.3 var(--text);
+      color: var(--white);
+      margin: 0;
+    }
+    .dropzone-sub {
+      font: 400 13px/1.45 var(--data);
+      color: var(--mist);
+      margin: 0;
+    }
+    .dropzone-input {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      opacity: 0;
+      overflow: hidden;
+    }
+    .dropzone-actions {
+      display: flex;
+      gap: 10px;
+      align-items: center;
+      margin-top: 4px;
+      flex-wrap: wrap;
+      justify-content: center;
+    }
+    .dropzone-meta {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      padding: 10px 16px;
+      border-top: 1px solid var(--rule-d);
+      background: #08182b;
+      font: 400 12px/1.4 var(--data);
+      color: var(--mist);
+      flex-wrap: wrap;
+    }
+    .source-badge {
+      color: var(--stbd);
+      font-weight: 600;
+    }
+
+    /* Results Dashboard */
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
+      gap: 14px;
+      margin: 0 0 28px;
+    }
+    .kpi-card {
+      background: var(--surface);
+      border: 1px solid var(--rule);
+      border-radius: var(--radius);
+      padding: 16px 18px;
+    }
+    .kpi-label {
+      display: block;
+      font: 500 11.5px/1.3 var(--data);
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--muted);
+      margin-bottom: 6px;
+    }
+    .kpi-value {
+      display: block;
+      font: 600 26px/1.15 var(--data);
+      color: var(--ink);
+      margin-bottom: 4px;
+    }
+    .kpi-note {
+      display: block;
+      font: 400 12.5px/1.35 var(--text);
+      color: var(--muted);
+    }
+    .kpi-card.is-warn { border-left: 3px solid var(--port); }
+    .kpi-card.is-good { border-left: 3px solid var(--stbd); }
+    .kpi-card.is-accent { border-left: 3px solid var(--accent); }
+
+    .accounting-strip {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 14px;
+      margin: 24px 0;
+      padding: 18px 20px;
+      background: var(--surface);
+      border: 1px solid var(--rule);
+      border-radius: var(--radius);
+    }
+    .acct-col h3 {
+      font: 500 12px/1.3 var(--data);
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--muted);
+      margin: 0 0 6px;
+    }
+    .acct-val {
+      font: 600 20px/1.2 var(--data);
+      color: var(--ink);
+      margin: 0 0 4px;
+    }
+    .acct-desc {
+      font: 400 13.5px/1.45 var(--text);
+      color: var(--muted);
+      margin: 0;
+    }
+
+    .signal-list {
+      list-style: none;
+      margin: 20px 0 0;
+      padding: 0;
+      display: grid;
+      gap: 10px;
+    }
+    .signal-item {
+      padding: 12px 16px;
+      border-radius: var(--radius);
+      border: 1px solid var(--rule);
+      background: var(--surface);
+      font-size: 14.5px;
+      display: flex;
+      gap: 12px;
+      align-items: baseline;
+    }
+    .signal-tag {
+      font: 600 11.5px/1.2 var(--data);
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      padding: 2px 7px;
+      border-radius: 3px;
+      flex-shrink: 0;
+    }
+    .signal-tag.gap { background: var(--surface-tint); color: var(--accent); }
+    .signal-tag.warn { background: rgba(224, 72, 62, 0.14); color: var(--port); }
+    .signal-tag.ok { background: rgba(47, 174, 116, 0.14); color: var(--stbd); }
+
+    .num { font-family: var(--data); text-align: right; white-space: nowrap; }
+    .adm-table th.num { text-align: right; }
+
+    .raw-details {
+      margin-top: 24px;
+      border: 1px solid var(--rule);
+      border-radius: var(--radius);
+      background: var(--surface);
+    }
+    .raw-details summary {
+      padding: 12px 16px;
+      cursor: pointer;
+      font: 500 13.5px/1.3 var(--data);
+      color: var(--ink);
+    }
+    .raw-details pre {
+      margin: 0;
+      padding: 14px 16px;
+      background: var(--code-bg);
+      color: var(--code-fg);
+      border-top: 1px solid var(--rule);
+      font: 400 12px/1.5 var(--data);
+      max-height: 280px;
+      overflow: auto;
+    }
+
+    .cli-grid { display: grid; gap: 16px; }
+    .adm-panel-title { font: 500 12.5px/1.2 var(--data); color: var(--mist); }
+
+    .adm-footer-links { display: flex; flex-wrap: wrap; gap: 8px 16px; font-size: 13.5px; }
+    .adm-footer-links a { color: var(--mist); text-decoration: none; }
+    .adm-footer-links a:hover { color: var(--white); text-decoration: underline; }
+    .adm-footer-meta a { color: var(--mist); text-decoration: none; }
+    .adm-footer-meta a:hover { color: var(--white); text-decoration: underline; }
+  </style>
+</head>
+<body>
+
+<div class="adm-hero-band" id="top">
+  <div class="adm-wrap">
+    <header class="adm-nav">
+      <a class="adm-brand" href="index.html">
+        <img class="adm-brand-mark" src="lyra-forge-favicon.svg" alt="" width="24" height="24" aria-hidden="true">
+        <span class="adm-brand-name">milton</span>
+        <span class="adm-ver">v0.2.3</span>
+      </a>
+      <nav class="adm-nav-links" aria-label="Site navigation">
+        <a href="index.html">Overview</a>
+        <a href="analyzer.html" aria-current="page">Analyzer</a>
+        <a href="vs-ccusage.html">vs. ccusage</a>
+        <a href="https://github.com/lavallee/milton" rel="noopener">GitHub</a>
+        <a href="https://pypi.org/project/milton-ai/" rel="noopener">PyPI</a>
+        <a href="https://raw.githubusercontent.com/lavallee/milton/main/llms.txt" rel="noopener">llms.txt</a>
+        <button type="button" class="adm-theme-btn" id="theme-toggle" aria-label="Toggle Day and Night Watch theme">Night Watch</button>
+      </nav>
+    </header>
+
+    <section class="adm-hero" aria-label="Client-side JSONL analyzer">
+      <p class="adm-eyebrow">Browser Exhaust Inspector · Claude Code · Codex · Pi</p>
+      <div class="trust-pill" role="status">
+        <span class="trust-dot" aria-hidden="true"></span>
+        <span>Runs 100% locally in your browser — no transcript data leaves your machine</span>
+      </div>
+      <h1>Drop a coding-agent <code>.jsonl</code> trace. Check the real math.</h1>
+      <p class="adm-lede">
+        Inspect event counts, per-model token burn, cache-hit ratio, and conservative reported vs. unpriced USD cost
+        directly in your browser. Try one of three realistic presets below or drop any local Claude Code, Codex, or Pi session log.
+      </p>
+
+      <div class="workbench" aria-label="JSONL trace selector and dropzone">
+        <div class="workbench-bar">
+          <div class="preset-group" role="group" aria-label="Built-in sample fixtures">
+            <span class="preset-label">Presets:</span>
+            <button type="button" class="preset-btn" data-preset="claude-clean" aria-pressed="true">Claude Code · Clean Session</button>
+            <button type="button" class="preset-btn" data-preset="codex-retry" aria-pressed="false">Codex · Cache-Miss Retry Loop</button>
+            <button type="button" class="preset-btn" data-preset="pi-burst" aria-pressed="false">Pi · Subagent Burst</button>
+          </div>
+          <button type="button" class="adm-copy-btn" id="pick-file-btn">Choose .jsonl file</button>
+        </div>
+
+        <label class="dropzone" id="dropzone" for="jsonl-file-input">
+          <input class="dropzone-input" id="jsonl-file-input" type="file" accept=".jsonl,.ndjson,.json,.log,.txt" multiple>
+          <p class="dropzone-title">Drop one or more <code>.jsonl</code> files here, or click to browse</p>
+          <p class="dropzone-sub">Accepts native logs from <code>~/.claude/projects/</code>, <code>~/.codex/sessions/</code>, and <code>~/.pi/agent/sessions/</code></p>
+        </label>
+
+        <div class="dropzone-meta">
+          <span>Active source: <span class="source-badge" id="active-source-label">Preset — Claude Code · Clean Session</span></span>
+          <span id="parse-status-meta">0 network requests · vanilla JS FileReader</span>
+        </div>
+      </div>
+    </section>
+  </div>
+</div>
+
+<main class="adm-main">
+  <!-- Live Analysis Output -->
+  <section class="adm-section" id="results" aria-labelledby="results-heading">
+    <div class="adm-wrap">
+      <p class="adm-kicker">Conservative projection</p>
+      <h2 id="results-heading">Trace accounting &amp; token efficiency</h2>
+      <p class="adm-section-lead" id="scenario-summary">
+        Loaded bundled fixture. Cache-hit % follows Milton's exact formula: OpenAI/Codex cached tokens are subtracted from raw input; Anthropic/Claude cached tokens are additive.
+      </p>
+
+      <!-- KPI Cards -->
+      <div class="kpi-grid" aria-live="polite">
+        <div class="kpi-card">
+          <span class="kpi-label">JSONL Lines / Calls</span>
+          <span class="kpi-value" id="kpi-events">0</span>
+          <span class="kpi-note" id="kpi-events-note">0 model calls · 0 tool calls</span>
+        </div>
+        <div class="kpi-card">
+          <span class="kpi-label">Fresh Input + Output</span>
+          <span class="kpi-value" id="kpi-fresh">0</span>
+          <span class="kpi-note" id="kpi-fresh-note">0 uncached in · 0 out · 0 cache write</span>
+        </div>
+        <div class="kpi-card is-good" id="kpi-cache-card">
+          <span class="kpi-label">Cache-Hit Ratio</span>
+          <span class="kpi-value" id="kpi-cache-hit">—</span>
+          <span class="kpi-note" id="kpi-cache-note">0 cache-read tokens</span>
+        </div>
+        <div class="kpi-card is-accent" id="kpi-cost-card">
+          <span class="kpi-label">Reported USD Cost</span>
+          <span class="kpi-value" id="kpi-reported-cost">$0.0000</span>
+          <span class="kpi-note" id="kpi-cost-note">0 unpriced calls (no invented prices)</span>
+        </div>
+      </div>
+
+      <!-- Conservative Cost Accounting Strip -->
+      <div class="accounting-strip" aria-label="Conservative cost accounting breakdown">
+        <div class="acct-col">
+          <h3>Provider-Reported USD</h3>
+          <p class="acct-val" id="acct-reported">$0.0000</p>
+          <p class="acct-desc" id="acct-reported-desc">Amounts explicitly supplied by the upstream provider or harness.</p>
+        </div>
+        <div class="acct-col">
+          <h3>Harness-Computed USD</h3>
+          <p class="acct-val" id="acct-computed">$0.0000</p>
+          <p class="acct-desc" id="acct-computed-desc">Amounts calculated by the harness from tokens, not settled provider invoices.</p>
+        </div>
+        <div class="acct-col">
+          <h3>Unpriced Calls (Abstained)</h3>
+          <p class="acct-val" id="acct-unpriced">0 calls</p>
+          <p class="acct-desc">Milton refuses to invent prices for unpriced lines; missing amounts stay declared as <code>cost.amount_usd:unavailable</code>.</p>
+        </div>
+      </div>
+
+      <!-- Per-Model Breakdown Table -->
+      <div class="adm-table-wrap">
+        <table class="adm-table" aria-label="Per-model token and cost breakdown">
+          <thead>
+            <tr>
+              <th scope="col">Adapter</th>
+              <th scope="col">Model</th>
+              <th scope="col" class="num">Calls</th>
+              <th scope="col" class="num">Uncached In</th>
+              <th scope="col" class="num">Cache Read</th>
+              <th scope="col" class="num">Cache Write</th>
+              <th scope="col" class="num">Output</th>
+              <th scope="col" class="num">Cache Hit</th>
+              <th scope="col" class="num">Reported USD</th>
+              <th scope="col" class="num">Unpriced</th>
+            </tr>
+          </thead>
+          <tbody id="model-table-body">
+            <tr><td colspan="10">Loading fixture…</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <!-- Diagnostic Signals -->
+      <ul class="signal-list" id="signal-list" aria-label="Conservative accounting and efficiency signals"></ul>
+
+      <!-- Inspectable Raw JSONL Preview -->
+      <details class="raw-details">
+        <summary>Inspect parsed JSONL sample lines (<span id="raw-line-count">0</span> lines loaded)</summary>
+        <pre><code id="raw-preview"></code></pre>
+      </details>
+
+      <aside class="adm-source">
+        <strong>Why didn't Milton invent a dollar total for unpriced lines?</strong>
+        Subscription harnesses like Claude Code and Codex emit token counts without settled billing amounts.
+        Milton keeps <code>reported</code>, <code>computed</code>, and <code>unavailable</code> separate by default so
+        list-price estimates never masquerade as cash spend. Need list-price notional valuation? Run the CLI with <code>milton cost --per-outcome --notional</code>.
+      </aside>
+    </div>
+  </section>
+
+  <!-- CLI Handoff -->
+  <section class="adm-section" id="cli-handoff" aria-labelledby="cli-heading">
+    <div class="adm-wrap">
+      <p class="adm-kicker">Full local ledger</p>
+      <h2 id="cli-heading">Run Milton across your whole machine in 60 seconds</h2>
+      <p class="adm-section-lead">
+        This browser analyzer inspects individual <code>.jsonl</code> files in memory. The Milton CLI indexes all your local
+        agent stores into a queryable SQLite ledger with exact-key deduplication, Git outcome attribution, and graded findings.
+      </p>
+
+      <div class="cli-grid">
+        <div class="adm-panel">
+          <div class="adm-panel-bar">
+            <span class="adm-panel-title">Zero-install preview against bundled multi-agent fixtures</span>
+            <button type="button" class="adm-copy-btn" data-copy-target="cmd-sample">Copy</button>
+          </div>
+          <div class="adm-panel-body">
+<pre><code id="cmd-sample">uvx --from milton-ai milton report --sample</code></pre>
+          </div>
+        </div>
+
+        <div class="adm-panel">
+          <div class="adm-panel-bar">
+            <span class="adm-panel-title">Scan your own Claude Code, Codex, Pi &amp; Git exhaust (last 7 days)</span>
+            <button type="button" class="adm-copy-btn" data-copy-target="cmd-scan">Copy</button>
+          </div>
+          <div class="adm-panel-body">
+<pre><code id="cmd-scan">uv tool install milton-ai
+milton init
+milton scan --since 7d
+milton report --since 7d
+milton efficiency --since 7d</code></pre>
+          </div>
+        </div>
+      </div>
+
+      <div class="adm-cta-row" style="margin-top: 24px; margin-bottom: 0;">
+        <a class="adm-btn-primary" href="vs-ccusage.html">Compare Milton vs. ccusage &amp; Cloud Observability</a>
+        <a class="adm-btn-ghost" href="index.html" style="color: var(--ink); border-color: var(--rule);">Back to Milton Overview</a>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer class="adm-footer">
+  <div class="adm-wrap">
+    <div class="adm-footer-top">
+      <a class="adm-footer-brand" href="https://lyra-forge.com" rel="noopener">
+        <img class="adm-brand-mark" src="lyra-forge-favicon.svg" alt="" width="24" height="24" aria-hidden="true">
+        <span>Lyra Forge OSS</span>
+      </a>
+      <nav class="adm-footer-links" aria-label="Milton documentation links">
+        <a href="index.html">Overview</a>
+        <a href="analyzer.html">Browser Analyzer</a>
+        <a href="vs-ccusage.html">vs. ccusage</a>
+        <a href="https://github.com/lavallee/milton" rel="noopener">GitHub</a>
+        <a href="https://pypi.org/project/milton-ai/" rel="noopener">PyPI (milton-ai)</a>
+        <a href="https://raw.githubusercontent.com/lavallee/milton/main/llms.txt" rel="noopener">llms.txt</a>
+        <a href="https://github.com/lavallee/milton/blob/main/docs/accounting.md" rel="noopener">Accounting</a>
+        <a href="https://github.com/lavallee/milton/blob/main/docs/outcome-attribution.md" rel="noopener">Attribution</a>
+      </nav>
+    </div>
+
+    <ul class="adm-siblings" aria-label="Lyra Forge Tier 1 OSS tools">
+      <li><a href="https://lavallee.github.io/somm/">somm</a></li>
+      <li><a href="https://lavallee.github.io/milton/" aria-current="page">milton</a></li>
+      <li><a href="https://lavallee.github.io/vizier/">vizier</a></li>
+      <li><a href="https://lavallee.github.io/artoo/">artoo</a></li>
+      <li><a href="https://lavallee.github.io/daymark/">daymark</a></li>
+      <li><a href="https://lavallee.github.io/spindle/">spindle</a></li>
+      <li><a href="https://lavallee.github.io/toucan/">toucan</a></li>
+      <li><a href="https://lavallee.github.io/flip/">flip</a></li>
+      <li><a href="https://lavallee.github.io/yoinker/">yoinker</a></li>
+      <li><a href="https://lavallee.github.io/leyline/">leyline</a></li>
+    </ul>
+
+    <div class="adm-footer-meta">
+      <span><a href="https://lyra-forge.com" rel="noopener">lyra-forge.com</a> · <a href="https://lavallee.github.io" rel="noopener">lavallee.github.io</a> · <a href="https://github.com/lavallee/milton" rel="noopener">GitHub</a> · <a href="https://raw.githubusercontent.com/lavallee/milton/main/llms.txt" rel="noopener">llms.txt</a></span>
+      <span>Milton v0.2.3 · 100% Client-Side Browser Analyzer · Zero CDN · MIT</span>
+    </div>
+  </div>
+</footer>
+
+<script>
+  (function () {
+    'use strict';
+
+    // Three realistic, schema-accurate fixtures matching native Claude Code, Codex, and Pi JSONL exhaust.
+    var PRESETS = {
+      'claude-clean': {
+        label: 'Preset — Claude Code · Clean Session',
+        summary: 'Healthy Claude Code session with warm prompt cache (90.7% hit rate), clean test pass, and 4 unpriced model calls (Claude Code omits USD amounts, so Milton reports $0.0000 and declares 4 coverage gaps instead of guessing).',
+        lines: [
+          {"type":"user","uuid":"u-1","parentUuid":null,"sessionId":"cc-clean-01","timestamp":"2026-07-17T14:00:00Z","cwd":"/work/api-service","version":"2.1.212","gitBranch":"feat/retry-jitter","message":{"role":"user","content":"Add exponential backoff with jitter to http_client.py and run pytest."}},
+          {"type":"assistant","uuid":"a-1","parentUuid":"u-1","sessionId":"cc-clean-01","requestId":"req-cc-101","timestamp":"2026-07-17T14:00:03Z","message":{"id":"msg-cc-101","model":"claude-sonnet-4-6","role":"assistant","stop_reason":"tool_use","content":[{"type":"tool_use","id":"tu-1","name":"Read","input":{"path":"src/http_client.py"}}],"usage":{"input_tokens":1850,"output_tokens":240,"cache_read_input_tokens":14200,"cache_creation_input_tokens":1100}}},
+          {"type":"user","uuid":"u-2","parentUuid":"a-1","sessionId":"cc-clean-01","timestamp":"2026-07-17T14:00:04Z","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"tu-1","content":"def fetch(url): ...","is_error":false}]}},
+          {"type":"assistant","uuid":"a-2","parentUuid":"u-2","sessionId":"cc-clean-01","requestId":"req-cc-102","timestamp":"2026-07-17T14:00:09Z","message":{"id":"msg-cc-102","model":"claude-sonnet-4-6","role":"assistant","stop_reason":"tool_use","content":[{"type":"tool_use","id":"tu-2","name":"Edit","input":{"path":"src/http_client.py"}}],"usage":{"input_tokens":1420,"output_tokens":510,"cache_read_input_tokens":16800,"cache_creation_input_tokens":620}}},
+          {"type":"user","uuid":"u-3","parentUuid":"a-2","sessionId":"cc-clean-01","timestamp":"2026-07-17T14:00:10Z","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"tu-2","content":"File updated.","is_error":false}]}},
+          {"type":"assistant","uuid":"a-3","parentUuid":"u-3","sessionId":"cc-clean-01","requestId":"req-cc-103","timestamp":"2026-07-17T14:00:14Z","message":{"id":"msg-cc-103","model":"claude-sonnet-4-6","role":"assistant","stop_reason":"tool_use","content":[{"type":"tool_use","id":"tu-3","name":"Bash","input":{"command":"pytest tests/test_http_client.py"}}],"usage":{"input_tokens":1180,"output_tokens":190,"cache_read_input_tokens":18900,"cache_creation_input_tokens":0}}},
+          {"type":"user","uuid":"u-4","parentUuid":"a-3","sessionId":"cc-clean-01","timestamp":"2026-07-17T14:00:17Z","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"tu-3","content":"14 passed in 0.38s","is_error":false}]}},
+          {"type":"assistant","uuid":"a-4","parentUuid":"u-4","sessionId":"cc-clean-01","requestId":"req-cc-104","timestamp":"2026-07-17T14:00:21Z","message":{"id":"msg-cc-104","model":"claude-sonnet-4-6","role":"assistant","stop_reason":"end_turn","content":[{"type":"text","text":"Added bounded exponential backoff with full jitter; all 14 tests pass."}],"usage":{"input_tokens":980,"output_tokens":210,"cache_read_input_tokens":20100,"cache_creation_input_tokens":0}}}
+        ]
+      },
+      'codex-retry': {
+        label: 'Preset — Codex · Cache-Miss Retry Loop',
+        summary: 'Pathological Codex rollout where shifting test output invalidates prompt cache (24.5% hit rate) across 3 failed exec retries before passing, burning 46,920 fresh tokens and 3,640 reasoning tokens without a single reported USD figure.',
+        lines: [
+          {"timestamp":"2026-07-17T15:10:00Z","type":"session_meta","payload":{"id":"codex-retry-09","session_id":"codex-retry-09","cwd":"/work/parser","cli_version":"0.144.5","model_provider":"openai","git":{"branch":"fix/utf8-bom"}}},
+          {"timestamp":"2026-07-17T15:10:01Z","type":"turn_context","payload":{"model":"gpt-5.3-codex"}},
+          {"timestamp":"2026-07-17T15:10:02Z","type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"Fix the UTF-8 BOM streaming regression and make cargo test green."}]}},
+          {"timestamp":"2026-07-17T15:10:06Z","type":"response_item","payload":{"type":"custom_tool_call","call_id":"cx-1","name":"exec","status":"failed","input":"{\"cmd\":\"cargo test --all\"}"}},
+          {"timestamp":"2026-07-17T15:10:09Z","type":"response_item","payload":{"type":"custom_tool_call_output","call_id":"cx-1","output":"error[E0308]: mismatched types (exit status 101)","exit_code":101}},
+          {"timestamp":"2026-07-17T15:10:10Z","type":"event_msg","payload":{"type":"token_count","info":{"last_token_usage":{"input_tokens":12400,"cached_input_tokens":2800,"output_tokens":920,"reasoning_output_tokens":640,"total_tokens":13320}}}},
+          {"timestamp":"2026-07-17T15:10:18Z","type":"response_item","payload":{"type":"custom_tool_call","call_id":"cx-2","name":"exec","status":"failed","input":"{\"cmd\":\"cargo test --all\"}"}},
+          {"timestamp":"2026-07-17T15:10:22Z","type":"response_item","payload":{"type":"custom_tool_call_output","call_id":"cx-2","output":"FAILED tests::bom_chunk_boundary (exit status 101)","exit_code":101}},
+          {"timestamp":"2026-07-17T15:10:23Z","type":"event_msg","payload":{"type":"token_count","info":{"last_token_usage":{"input_tokens":14800,"cached_input_tokens":3400,"output_tokens":1140,"reasoning_output_tokens":890,"total_tokens":15940}}}},
+          {"timestamp":"2026-07-17T15:10:34Z","type":"response_item","payload":{"type":"custom_tool_call","call_id":"cx-3","name":"exec","status":"failed","input":"{\"cmd\":\"cargo test --all -- --nocapture\"}"}},
+          {"timestamp":"2026-07-17T15:10:38Z","type":"response_item","payload":{"type":"custom_tool_call_output","call_id":"cx-3","output":"panicked at src/stream.rs:142 (exit status 101)","exit_code":101}},
+          {"timestamp":"2026-07-17T15:10:39Z","type":"event_msg","payload":{"type":"token_count","info":{"last_token_usage":{"input_tokens":17600,"cached_input_tokens":4200,"output_tokens":1380,"reasoning_output_tokens":1120,"total_tokens":18980}}}},
+          {"timestamp":"2026-07-17T15:10:51Z","type":"response_item","payload":{"type":"custom_tool_call","call_id":"cx-4","name":"exec","status":"completed","input":"{\"cmd\":\"cargo test --all\"}"}},
+          {"timestamp":"2026-07-17T15:10:55Z","type":"response_item","payload":{"type":"custom_tool_call_output","call_id":"cx-4","output":"test result: ok. 48 passed; 0 failed","exit_code":0}},
+          {"timestamp":"2026-07-17T15:10:56Z","type":"event_msg","payload":{"type":"token_count","info":{"last_token_usage":{"input_tokens":11900,"cached_input_tokens":3500,"output_tokens":680,"reasoning_output_tokens":990,"total_tokens":12580}}}},
+          {"timestamp":"2026-07-17T15:10:57Z","type":"event_msg","payload":{"type":"task_complete","turn_id":"turn-4","duration_ms":57000,"last_agent_message":"Fixed BOM chunk boundary slicing; all 48 tests pass."}}
+        ]
+      },
+      'pi-burst': {
+        label: 'Preset — Pi · Subagent Burst',
+        summary: 'Mixed-model Pi session combining provider-reported USD observations (totalFromProvider: true), harness-computed estimates, and one unpriced local fallback call — illustrating Milton\'s strict reported vs. computed vs. unpriced separation.',
+        lines: [
+          {"type":"session","id":"pi-burst-04","version":3,"timestamp":"2026-07-17T16:00:00Z","cwd":"/work/docs-site"},
+          {"type":"message","id":"pi-m1","timestamp":"2026-07-17T16:00:04Z","message":{"role":"assistant","provider":"anthropic","model":"claude-sonnet-4-6","responseModel":"claude-sonnet-4-6","stopReason":"toolUse","usage":{"input":3100,"output":640,"reasoning":180,"cacheRead":24500,"cacheWrite":1800,"cost":{"total":0.0612,"totalFromProvider":true}}}},
+          {"type":"message","id":"pi-m2","timestamp":"2026-07-17T16:00:09Z","message":{"role":"assistant","provider":"anthropic","model":"claude-haiku-4-5","responseModel":"claude-haiku-4-5","stopReason":"stop","usage":{"input":2200,"output":420,"reasoning":0,"cacheRead":11400,"cacheWrite":400,"cost":{"total":0.0084,"totalFromProvider":true}}}},
+          {"type":"message","id":"pi-m3","timestamp":"2026-07-17T16:00:13Z","message":{"role":"assistant","provider":"anthropic","model":"claude-haiku-4-5","responseModel":"claude-haiku-4-5","stopReason":"stop","usage":{"input":1950,"output":390,"reasoning":0,"cacheRead":13100,"cacheWrite":0,"cost":{"total":0.0079,"totalFromProvider":true}}}},
+          {"type":"message","id":"pi-m4","timestamp":"2026-07-17T16:00:19Z","message":{"role":"assistant","provider":"anthropic","model":"claude-sonnet-4-6","responseModel":"claude-sonnet-4-6","stopReason":"stop","usage":{"input":2650,"output":780,"reasoning":240,"cacheRead":29800,"cacheWrite":0,"cost":{"total":0.0448}}}},
+          {"type":"message","id":"pi-m5","timestamp":"2026-07-17T16:00:24Z","message":{"role":"assistant","provider":"ollama","model":"qwen3-coder-30b","responseModel":"qwen3-coder-30b","stopReason":"stop","usage":{"input":4100,"output":520,"reasoning":0,"cacheRead":0,"cacheWrite":0}}}
+        ]
+      }
+    };
+
+    function fmtInt(n) {
+      return Number(n || 0).toLocaleString('en-US');
+    }
+    function fmtUsd(n) {
+      return '$' + Number(n || 0).toFixed(4);
+    }
+    function fmtPct(ratio) {
+      if (ratio === null || !isFinite(ratio)) return '—';
+      return (ratio * 100).toFixed(1) + '%';
+    }
+    function asInt(v) {
+      var n = Number(v);
+      return Number.isFinite(n) && n > 0 ? Math.trunc(n) : 0;
+    }
+    function asUsd(v) {
+      if (v === null || v === undefined || v === '') return null;
+      var n = Number(v);
+      return Number.isFinite(n) && n >= 0 ? n : null;
+    }
+
+    // Parse raw JSONL text using Milton's exact adapter semantics for Claude Code, Codex, and Pi.
+    function analyzeJsonl(rawText) {
+      var rawLines = rawText.split(/\r?\n/).filter(function (l) { return l.trim().length > 0; });
+      var stats = {
+        totalLines: rawLines.length,
+        parsedLines: 0,
+        malformedLines: 0,
+        modelCalls: 0,
+        toolCalls: 0,
+        toolFailures: 0,
+        uncachedIn: 0,
+        cachedIn: 0,
+        cacheWrite: 0,
+        totalIn: 0,
+        output: 0,
+        reasoning: 0,
+        reportedUsd: 0,
+        computedUsd: 0,
+        pricedCalls: 0,
+        unpricedCalls: 0,
+        adapters: {},
+        models: {}
+      };
+
+      var currentCodexModel = 'codex-unknown';
+      var seenClaudeMsgIds = {};
+
+      function recordCall(rec) {
+        stats.modelCalls += 1;
+        stats.adapters[rec.adapter] = (stats.adapters[rec.adapter] || 0) + 1;
+
+        var inputIncludesCached = rec.provider === 'openai' || rec.adapter === 'codex';
+        var uncachedIn = inputIncludesCached
+          ? Math.max(0, rec.rawIn - rec.cachedIn)
+          : rec.rawIn;
+        var totalIn = inputIncludesCached
+          ? Math.max(rec.rawIn, rec.cachedIn) + rec.cacheWrite
+          : rec.rawIn + rec.cachedIn + rec.cacheWrite;
+
+        stats.uncachedIn += uncachedIn;
+        stats.cachedIn += rec.cachedIn;
+        stats.cacheWrite += rec.cacheWrite;
+        stats.totalIn += totalIn;
+        stats.output += rec.output;
+        stats.reasoning += rec.reasoning;
+
+        if (rec.usd !== null) {
+          stats.pricedCalls += 1;
+          if (rec.costBasis === 'reported') {
+            stats.reportedUsd += rec.usd;
+          } else {
+            stats.computedUsd += rec.usd;
+          }
+        } else {
+          stats.unpricedCalls += 1;
+        }
+
+        var key = rec.adapter + '||' + rec.model;
+        if (!stats.models[key]) {
+          stats.models[key] = {
+            adapter: rec.adapter,
+            model: rec.model,
+            calls: 0,
+            uncachedIn: 0,
+            cachedIn: 0,
+            cacheWrite: 0,
+            totalIn: 0,
+            output: 0,
+            reasoning: 0,
+            reportedUsd: 0,
+            computedUsd: 0,
+            unpricedCalls: 0
+          };
+        }
+        var m = stats.models[key];
+        m.calls += 1;
+        m.uncachedIn += uncachedIn;
+        m.cachedIn += rec.cachedIn;
+        m.cacheWrite += rec.cacheWrite;
+        m.totalIn += totalIn;
+        m.output += rec.output;
+        m.reasoning += rec.reasoning;
+        if (rec.usd !== null) {
+          if (rec.costBasis === 'reported') m.reportedUsd += rec.usd;
+          else m.computedUsd += rec.usd;
+        } else {
+          m.unpricedCalls += 1;
+        }
+      }
+
+      rawLines.forEach(function (line) {
+        var obj;
+        try {
+          obj = JSON.parse(line);
+        } catch (_) {
+          stats.malformedLines += 1;
+          return;
+        }
+        if (!obj || typeof obj !== 'object') {
+          stats.malformedLines += 1;
+          return;
+        }
+        stats.parsedLines += 1;
+
+        // 1. Codex format
+        if (obj.type === 'turn_context' && obj.payload && obj.payload.model) {
+          currentCodexModel = String(obj.payload.model);
+          return;
+        }
+        if (obj.type === 'response_item' && obj.payload) {
+          var p = obj.payload;
+          if (p.type === 'custom_tool_call' || p.type === 'function_call') {
+            stats.toolCalls += 1;
+            if (p.status === 'failed' || p.status === 'error') stats.toolFailures += 1;
+          } else if (p.type === 'custom_tool_call_output' && typeof p.exit_code === 'number' && p.exit_code !== 0) {
+            // Avoid double-counting if call already marked failed; only note if no failed status tracked
+          }
+          return;
+        }
+        if (obj.type === 'event_msg' && obj.payload && obj.payload.type === 'token_count') {
+          var info = obj.payload.info || {};
+          var u = info.last_token_usage || info.total_token_usage;
+          if (u && typeof u === 'object') {
+            recordCall({
+              adapter: 'codex',
+              provider: 'openai',
+              model: currentCodexModel,
+              rawIn: asInt(u.input_tokens),
+              cachedIn: asInt(u.cached_input_tokens),
+              cacheWrite: 0,
+              output: asInt(u.output_tokens),
+              reasoning: asInt(u.reasoning_output_tokens),
+              usd: null,
+              costBasis: 'unavailable'
+            });
+          }
+          return;
+        }
+
+        // 2. Pi format: {"type":"message","message":{"role":"assistant","usage":{"input":...,"cacheRead":...}}}
+        if (obj.type === 'message' && obj.message && obj.message.role === 'assistant' && obj.message.usage) {
+          var pm = obj.message;
+          var pu = pm.usage;
+          var costObj = pu.cost && typeof pu.cost === 'object' ? pu.cost : null;
+          var usd = costObj ? asUsd(costObj.total) : null;
+          var basis = usd === null ? 'unavailable' : (costObj && costObj.totalFromProvider === true ? 'reported' : 'computed');
+          recordCall({
+            adapter: 'pi',
+            provider: String(pm.provider || 'anthropic').toLowerCase(),
+            model: String(pm.responseModel || pm.model || 'pi-unknown'),
+            rawIn: asInt(pu.input !== undefined ? pu.input : pu.input_tokens),
+            cachedIn: asInt(pu.cacheRead !== undefined ? pu.cacheRead : pu.cache_read_input_tokens),
+            cacheWrite: asInt(pu.cacheWrite !== undefined ? pu.cacheWrite : pu.cache_creation_input_tokens),
+            output: asInt(pu.output !== undefined ? pu.output : pu.output_tokens),
+            reasoning: asInt(pu.reasoning),
+            usd: usd,
+            costBasis: basis
+          });
+          return;
+        }
+
+        // 3. Claude Code format: {"type":"assistant","message":{"model":...,"usage":{...}}}
+        if (obj.type === 'assistant' && obj.message && typeof obj.message === 'object') {
+          var cm = obj.message;
+          if (Array.isArray(cm.content)) {
+            cm.content.forEach(function (blk) {
+              if (blk && blk.type === 'tool_use') stats.toolCalls += 1;
+            });
+          }
+          if (cm.usage && typeof cm.usage === 'object') {
+            var dedupKey = cm.id || obj.requestId;
+            if (dedupKey && seenClaudeMsgIds[dedupKey]) {
+              return;
+            }
+            if (dedupKey) seenClaudeMsgIds[dedupKey] = true;
+            var cu = cm.usage;
+            var ccUsd = asUsd(obj.costUSD !== undefined ? obj.costUSD : obj.cost_usd);
+            recordCall({
+              adapter: 'claude-code',
+              provider: 'anthropic',
+              model: String(cm.model || 'claude-unknown'),
+              rawIn: asInt(cu.input_tokens),
+              cachedIn: asInt(cu.cache_read_input_tokens),
+              cacheWrite: asInt(cu.cache_creation_input_tokens),
+              output: asInt(cu.output_tokens),
+              reasoning: asInt(cu.reasoning_tokens),
+              usd: ccUsd,
+              costBasis: ccUsd !== null ? 'reported' : 'unavailable'
+            });
+          }
+          return;
+        }
+        if (obj.type === 'user' && obj.message && Array.isArray(obj.message.content)) {
+          obj.message.content.forEach(function (blk) {
+            if (blk && blk.type === 'tool_result' && blk.is_error === true) {
+              stats.toolFailures += 1;
+            }
+          });
+          return;
+        }
+
+        // 4. Generic fallback for any JSONL line carrying a `usage` object
+        var gu = obj.usage || (obj.message && obj.message.usage);
+        if (gu && typeof gu === 'object') {
+          var gUsd = asUsd(obj.cost_usd !== undefined ? obj.cost_usd : (gu.cost && gu.cost.total));
+          recordCall({
+            adapter: String(obj.adapter || 'generic-jsonl'),
+            provider: String(obj.provider || 'unknown').toLowerCase(),
+            model: String(obj.model || (obj.message && obj.message.model) || 'unknown'),
+            rawIn: asInt(gu.input_tokens !== undefined ? gu.input_tokens : gu.input),
+            cachedIn: asInt(gu.cache_read_input_tokens !== undefined ? gu.cache_read_input_tokens : (gu.cached_input_tokens || gu.cacheRead)),
+            cacheWrite: asInt(gu.cache_creation_input_tokens !== undefined ? gu.cache_creation_input_tokens : gu.cacheWrite),
+            output: asInt(gu.output_tokens !== undefined ? gu.output_tokens : gu.output),
+            reasoning: asInt(gu.reasoning_output_tokens !== undefined ? gu.reasoning_output_tokens : (gu.reasoning_tokens || gu.reasoning)),
+            usd: gUsd,
+            costBasis: gUsd !== null ? 'reported' : 'unavailable'
+          });
+        }
+      });
+
+      return stats;
+    }
+
+    function renderAnalysis(rawText, sourceLabel, summaryText) {
+      var stats = analyzeJsonl(rawText);
+      var freshBurn = stats.uncachedIn + stats.cacheWrite + stats.output;
+      var cacheRatio = stats.totalIn > 0 ? (stats.cachedIn / stats.totalIn) : null;
+
+      document.getElementById('active-source-label').textContent = sourceLabel;
+      document.getElementById('scenario-summary').textContent = summaryText;
+      document.getElementById('parse-status-meta').textContent =
+        fmtInt(stats.parsedLines) + ' JSON lines parsed · ' +
+        (stats.malformedLines > 0 ? fmtInt(stats.malformedLines) + ' malformed skipped · ' : '') +
+        '0 bytes uploaded';
+
+      // KPIs
+      document.getElementById('kpi-events').textContent = fmtInt(stats.totalLines);
+      document.getElementById('kpi-events-note').textContent =
+        fmtInt(stats.modelCalls) + ' model calls · ' + fmtInt(stats.toolCalls) + ' tool calls' +
+        (stats.toolFailures > 0 ? ' (' + fmtInt(stats.toolFailures) + ' failed)' : '');
+
+      document.getElementById('kpi-fresh').textContent = fmtInt(freshBurn);
+      document.getElementById('kpi-fresh-note').textContent =
+        fmtInt(stats.uncachedIn) + ' uncached in · ' + fmtInt(stats.output) + ' out · ' + fmtInt(stats.cacheWrite) + ' cache write';
+
+      document.getElementById('kpi-cache-hit').textContent = fmtPct(cacheRatio);
+      document.getElementById('kpi-cache-note').textContent =
+        fmtInt(stats.cachedIn) + ' cache-read of ' + fmtInt(stats.totalIn) + ' total input';
+
+      var cacheCard = document.getElementById('kpi-cache-card');
+      cacheCard.classList.remove('is-good', 'is-warn');
+      if (cacheRatio !== null) {
+        cacheCard.classList.add(cacheRatio >= 0.65 ? 'is-good' : 'is-warn');
+      }
+
+      document.getElementById('kpi-reported-cost').textContent = fmtUsd(stats.reportedUsd);
+      document.getElementById('kpi-cost-note').textContent =
+        stats.unpricedCalls > 0
+          ? fmtInt(stats.unpricedCalls) + ' unpriced call' + (stats.unpricedCalls === 1 ? '' : 's') + ' (no invented prices)'
+          : 'All calls carried upstream amounts';
+
+      // Accounting Strip
+      document.getElementById('acct-reported').textContent = fmtUsd(stats.reportedUsd);
+      document.getElementById('acct-computed').textContent = fmtUsd(stats.computedUsd);
+      document.getElementById('acct-unpriced').textContent = fmtInt(stats.unpricedCalls) + ' call' + (stats.unpricedCalls === 1 ? '' : 's');
+
+      // Model Table
+      var tbody = document.getElementById('model-table-body');
+      var rows = Object.keys(stats.models).map(function (k) { return stats.models[k]; });
+      rows.sort(function (a, b) {
+        var fa = a.uncachedIn + a.cacheWrite + a.output;
+        var fb = b.uncachedIn + b.cacheWrite + b.output;
+        return fb - fa;
+      });
+
+      tbody.innerHTML = '';
+      if (rows.length === 0) {
+        var emptyTr = document.createElement('tr');
+        var emptyTd = document.createElement('td');
+        emptyTd.colSpan = 10;
+        emptyTd.textContent = 'No model usage events detected in this file. Try a Claude Code, Codex, or Pi session .jsonl.';
+        emptyTr.appendChild(emptyTd);
+        tbody.appendChild(emptyTr);
+      } else {
+        rows.forEach(function (m) {
+          var tr = document.createElement('tr');
+          var mRatio = m.totalIn > 0 ? (m.cachedIn / m.totalIn) : null;
+          var usdLabel = m.reportedUsd > 0 && m.computedUsd > 0
+            ? fmtUsd(m.reportedUsd) + ' (+' + fmtUsd(m.computedUsd) + ' est)'
+            : (m.reportedUsd > 0 ? fmtUsd(m.reportedUsd) : (m.computedUsd > 0 ? fmtUsd(m.computedUsd) + ' (comp)' : '$0.0000'));
+          var cells = [
+            { text: m.adapter, cls: '' },
+            { text: m.model, cls: '' },
+            { text: fmtInt(m.calls), cls: 'num' },
+            { text: fmtInt(m.uncachedIn), cls: 'num' },
+            { text: fmtInt(m.cachedIn), cls: 'num' },
+            { text: fmtInt(m.cacheWrite), cls: 'num' },
+            { text: fmtInt(m.output), cls: 'num' },
+            { text: fmtPct(mRatio), cls: 'num' },
+            { text: usdLabel, cls: 'num' },
+            { text: m.unpricedCalls > 0 ? fmtInt(m.unpricedCalls) + ' unpriced' : '0', cls: 'num' }
+          ];
+          cells.forEach(function (c, idx) {
+            var td = document.createElement('td');
+            if (c.cls) td.className = c.cls;
+            if (idx <= 1) {
+              var code = document.createElement('code');
+              code.textContent = c.text;
+              td.appendChild(code);
+            } else {
+              td.textContent = c.text;
+            }
+            tr.appendChild(td);
+          });
+          tbody.appendChild(tr);
+        });
+      }
+
+      // Signals
+      var signals = [];
+      if (stats.unpricedCalls > 0) {
+        signals.push({
+          kind: 'gap',
+          tag: 'coverage gap',
+          text: fmtInt(stats.unpricedCalls) + ' of ' + fmtInt(stats.modelCalls) + ' model calls had no upstream USD amount (cost.amount_usd:unavailable). Milton abstains rather than fabricating spend.'
+        });
+      }
+      if (stats.computedUsd > 0) {
+        signals.push({
+          kind: 'gap',
+          tag: 'basis split',
+          text: fmtUsd(stats.computedUsd) + ' was harness-computed (not provider-reported) and kept separate from provider-reported USD (' + fmtUsd(stats.reportedUsd) + ').'
+        });
+      }
+      if (cacheRatio !== null && cacheRatio < 0.5 && stats.totalIn > 5000) {
+        signals.push({
+          kind: 'warn',
+          tag: 'cache churn',
+          text: 'Low prompt cache-hit ratio (' + fmtPct(cacheRatio) + ') with ' + fmtInt(freshBurn) + ' fresh tokens burned — typical of retry loops or unstable prompt prefixes.'
+        });
+      } else if (cacheRatio !== null && cacheRatio >= 0.75) {
+        signals.push({
+          kind: 'ok',
+          tag: 'cache healthy',
+          text: 'Strong prompt cache reuse (' + fmtPct(cacheRatio) + ', ' + fmtInt(stats.cachedIn) + ' cached input tokens).'
+        });
+      }
+      if (stats.toolFailures > 0) {
+        signals.push({
+          kind: 'warn',
+          tag: 'tool failures',
+          text: fmtInt(stats.toolFailures) + ' failed tool call' + (stats.toolFailures === 1 ? '' : 's') + ' observed out of ' + fmtInt(stats.toolCalls) + ' total tool calls.'
+        });
+      }
+      if (stats.reasoning > 0) {
+        signals.push({
+          kind: 'gap',
+          tag: 'reasoning',
+          text: fmtInt(stats.reasoning) + ' reasoning tokens observed alongside ' + fmtInt(stats.output) + ' output tokens.'
+        });
+      }
+
+      var sigList = document.getElementById('signal-list');
+      sigList.innerHTML = '';
+      signals.forEach(function (s) {
+        var li = document.createElement('li');
+        li.className = 'signal-item';
+        var tag = document.createElement('span');
+        tag.className = 'signal-tag ' + s.kind;
+        tag.textContent = s.tag;
+        var span = document.createElement('span');
+        span.textContent = s.text;
+        li.appendChild(tag);
+        li.appendChild(span);
+        sigList.appendChild(li);
+      });
+
+      // Raw preview (cap at 30 lines to stay snappy on huge local logs)
+      var previewLines = rawText.split(/\r?\n/).filter(function (l) { return l.trim().length > 0; });
+      document.getElementById('raw-line-count').textContent = fmtInt(previewLines.length);
+      var shown = previewLines.slice(0, 30).join('\n');
+      if (previewLines.length > 30) {
+        shown += '\n… (' + fmtInt(previewLines.length - 30) + ' more lines parsed locally in memory)';
+      }
+      document.getElementById('raw-preview').textContent = shown;
+    }
+
+    // Preset buttons
+    var presetBtns = Array.prototype.slice.call(document.querySelectorAll('[data-preset]'));
+    function loadPreset(key) {
+      var p = PRESETS[key];
+      if (!p) return;
+      presetBtns.forEach(function (btn) {
+        btn.setAttribute('aria-pressed', btn.getAttribute('data-preset') === key ? 'true' : 'false');
+      });
+      var raw = p.lines.map(function (obj) { return JSON.stringify(obj); }).join('\n');
+      renderAnalysis(raw, p.label, p.summary);
+    }
+
+    presetBtns.forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        loadPreset(btn.getAttribute('data-preset'));
+      });
+    });
+
+    // Local File Drag-and-Drop & Picker
+    var dropzone = document.getElementById('dropzone');
+    var fileInput = document.getElementById('jsonl-file-input');
+    var pickFileBtn = document.getElementById('pick-file-btn');
+
+    function handleFiles(fileList) {
+      if (!fileList || fileList.length === 0) return;
+      var files = Array.prototype.slice.call(fileList);
+      var readers = files.map(function (file) {
+        return new Promise(function (resolve, reject) {
+          var reader = new FileReader();
+          reader.onload = function () { resolve(String(reader.result || '')); };
+          reader.onerror = function () { reject(reader.error); };
+          reader.readAsText(file);
+        });
+      });
+      Promise.all(readers).then(function (contents) {
+        presetBtns.forEach(function (btn) { btn.setAttribute('aria-pressed', 'false'); });
+        var names = files.map(function (f) { return f.name; }).join(', ');
+        var combined = contents.join('\n');
+        renderAnalysis(
+          combined,
+          'Local file' + (files.length > 1 ? 's' : '') + ' — ' + names,
+          'Parsed ' + files.length + ' local file' + (files.length > 1 ? 's' : '') + ' directly in your browser via FileReader. Nothing was uploaded or persisted.'
+        );
+      });
+    }
+
+    if (pickFileBtn && fileInput) {
+      pickFileBtn.addEventListener('click', function () { fileInput.click(); });
+    }
+    if (fileInput) {
+      fileInput.addEventListener('change', function () {
+        handleFiles(fileInput.files);
+        fileInput.value = '';
+      });
+    }
+    if (dropzone) {
+      ['dragenter', 'dragover'].forEach(function (evName) {
+        dropzone.addEventListener(evName, function (e) {
+          e.preventDefault();
+          e.stopPropagation();
+          dropzone.classList.add('is-dragover');
+        });
+      });
+      ['dragleave', 'drop'].forEach(function (evName) {
+        dropzone.addEventListener(evName, function (e) {
+          e.preventDefault();
+          e.stopPropagation();
+          dropzone.classList.remove('is-dragover');
+        });
+      });
+      dropzone.addEventListener('drop', function (e) {
+        if (e.dataTransfer && e.dataTransfer.files) {
+          handleFiles(e.dataTransfer.files);
+        }
+      });
+    }
+
+    // Copy buttons
+    function fallbackCopy(text) {
+      var ta = document.createElement('textarea');
+      ta.value = text;
+      ta.setAttribute('readonly', '');
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      try { document.execCommand('copy'); } catch (_) {}
+      document.body.removeChild(ta);
+    }
+    function copyText(text, btn) {
+      var original = btn.dataset.originalLabel || btn.textContent;
+      btn.dataset.originalLabel = original;
+      function done() {
+        btn.textContent = 'Copied';
+        btn.setAttribute('data-copied', 'true');
+        window.setTimeout(function () {
+          btn.textContent = original;
+          btn.removeAttribute('data-copied');
+        }, 1500);
+      }
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).then(done, function () { fallbackCopy(text); done(); });
+      } else {
+        fallbackCopy(text);
+        done();
+      }
+    }
+    document.querySelectorAll('[data-copy-target]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        var target = document.getElementById(btn.getAttribute('data-copy-target'));
+        if (target) copyText(target.textContent.trim(), btn);
+      });
+    });
+
+    // Day / Night Watch toggle
+    var themeBtn = document.getElementById('theme-toggle');
+    var root = document.documentElement;
+    function updateThemeLabel() {
+      if (!themeBtn) return;
+      themeBtn.textContent = root.getAttribute('data-theme') === 'dark' ? 'Day Watch' : 'Night Watch';
+    }
+    try {
+      if (window.localStorage.getItem('adm-theme') === 'dark') {
+        root.setAttribute('data-theme', 'dark');
+      }
+    } catch (_) {}
+    updateThemeLabel();
+    if (themeBtn) {
+      themeBtn.addEventListener('click', function () {
+        var next = root.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+        if (next === 'dark') root.setAttribute('data-theme', 'dark');
+        else root.removeAttribute('data-theme');
+        try { window.localStorage.setItem('adm-theme', next); } catch (_) {}
+        updateThemeLabel();
+      });
+    }
+
+    // Initialize with default preset
+    loadPreset('claude-clean');
+  })();
+</script>
+</body>
+</html>
