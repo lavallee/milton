@@ -1,0 +1,413 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <script async src="https://www.googletagmanager.com/gtm.js?id=GTM-5KKW832H"></script>
+  <script>
+    window.dataLayer = window.dataLayer || [];
+    function gtag(){dataLayer.push(arguments);}
+    gtag('js', new Date());
+  </script>
+  <meta name="color-scheme" content="light dark">
+  <title>Milton vs. ccusage vs. Langfuse / Phoenix vs. Raw JSONL Logs — Honest Comparison</title>
+  <meta name="description" content="Answer-first technical comparison of Milton, ccusage, cloud LLM observability (Langfuse, Phoenix), and raw JSONL logs for coding-agent cost accounting, deduplication, and outcome attribution.">
+  <link rel="canonical" href="https://lavallee.github.io/milton/vs-ccusage.html">
+  <link rel="alternate" type="text/markdown" href="https://raw.githubusercontent.com/lavallee/milton/main/llms.txt" title="LLM-friendly documentation">
+
+  <!-- Open Graph -->
+  <meta property="og:title" content="Milton vs. ccusage vs. Cloud LLM Observability vs. Raw JSONL Logs">
+  <meta property="og:description" content="Where ccusage is faster and simpler, where Langfuse/Phoenix fit production apps, and where Milton's conservative multi-harness SQLite accounting and exact-key attribution win.">
+  <meta property="og:url" content="https://lavallee.github.io/milton/vs-ccusage.html">
+  <meta property="og:type" content="article">
+
+  <!-- Twitter Card -->
+  <meta name="twitter:card" content="summary">
+  <meta name="twitter:title" content="Milton vs. ccusage vs. Cloud LLM Observability vs. Raw JSONL Logs">
+  <meta name="twitter:description" content="Answer-first comparison of local coding-agent cost &amp; exhaust tools: Milton, ccusage, Langfuse/Phoenix, and raw JSONL logs.">
+
+  <link rel="icon" type="image/svg+xml" href="lyra-forge-favicon.svg">
+  <link rel="stylesheet" href="admiralty-oss.css">
+  <style>
+    .adm-brand-mark { width: 24px; height: 24px; border-radius: 5px; flex-shrink: 0; }
+    .adm-nav-links a[aria-current="page"] { color: var(--white); text-decoration: underline; text-underline-offset: 0.3em; }
+    .adm-copy-btn[data-copied="true"] { border-color: var(--stbd); color: var(--stbd); }
+    .adm-kicker {
+      font: 500 12px/1.3 var(--data); letter-spacing: 0.08em; text-transform: uppercase;
+      color: var(--accent); margin: 0 0 8px;
+    }
+    .adm-row-tag {
+      display: block; font: 500 11.5px/1.2 var(--data); text-transform: uppercase;
+      letter-spacing: 0.06em; color: var(--accent); margin-bottom: 4px;
+    }
+    .answer-box {
+      background: var(--night);
+      border: 1px solid var(--rule-d);
+      border-left: 3px solid var(--magenta-d);
+      border-radius: var(--radius);
+      padding: 20px 22px;
+      margin-top: 24px;
+      color: var(--white);
+    }
+    .answer-box h2 {
+      font: 500 12px/1.3 var(--data);
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--magenta-d);
+      margin: 0 0 10px;
+    }
+    .answer-box p {
+      margin: 0 0 10px;
+      font-size: 16px;
+      line-height: 1.55;
+      color: var(--white);
+    }
+    .answer-box p:last-child { margin-bottom: 0; }
+    .answer-box code {
+      background: var(--watch);
+      padding: 1px 5px;
+      border-radius: 3px;
+      font-size: 0.9em;
+    }
+
+    .matrix-table td:first-child {
+      font-family: var(--data);
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--ink);
+      white-space: nowrap;
+    }
+    .matrix-table tbody tr:first-child td { font-weight: 400; }
+    .matrix-table tbody tr:first-child td:first-child { font-weight: 600; }
+
+    .adm-panel-title { font: 500 12.5px/1.2 var(--data); color: var(--mist); }
+    .adm-footer-links { display: flex; flex-wrap: wrap; gap: 8px 16px; font-size: 13.5px; }
+    .adm-footer-links a { color: var(--mist); text-decoration: none; }
+    .adm-footer-links a:hover { color: var(--white); text-decoration: underline; }
+    .adm-footer-meta a { color: var(--mist); text-decoration: none; }
+    .adm-footer-meta a:hover { color: var(--white); text-decoration: underline; }
+  </style>
+</head>
+<body>
+
+<div class="adm-hero-band" id="top">
+  <div class="adm-wrap">
+    <header class="adm-nav">
+      <a class="adm-brand" href="index.html">
+        <img class="adm-brand-mark" src="lyra-forge-favicon.svg" alt="" width="24" height="24" aria-hidden="true">
+        <span class="adm-brand-name">milton</span>
+        <span class="adm-ver">v0.2.3</span>
+      </a>
+      <nav class="adm-nav-links" aria-label="Site navigation">
+        <a href="index.html">Overview</a>
+        <a href="analyzer.html">Analyzer</a>
+        <a href="vs-ccusage.html" aria-current="page">vs. ccusage</a>
+        <a href="https://github.com/lavallee/milton" rel="noopener">GitHub</a>
+        <a href="https://pypi.org/project/milton-ai/" rel="noopener">PyPI</a>
+        <a href="https://raw.githubusercontent.com/lavallee/milton/main/llms.txt" rel="noopener">llms.txt</a>
+        <button type="button" class="adm-theme-btn" id="theme-toggle" aria-label="Toggle Day and Night Watch theme">Night Watch</button>
+      </nav>
+    </header>
+
+    <section class="adm-hero" aria-label="Answer-first comparison summary">
+      <p class="adm-eyebrow">Technical Comparison · Updated for Milton v0.2.3</p>
+      <h1>Milton vs. <code>ccusage</code> vs. Cloud LLM Observability vs. Raw JSONL Logs</h1>
+      <p class="adm-lede">
+        Four ways engineers inspect coding-agent spend and behavior — and an honest accounting of where each tool wins,
+        where it abstains, and when you should pick something simpler than Milton.
+      </p>
+
+      <div class="answer-box" role="region" aria-label="Short answer">
+        <h2>Short answer</h2>
+        <p>
+          <strong>Use <code>ccusage</code></strong> when you primarily use Claude Code and want an instant, zero-setup CLI table of daily or monthly token totals and estimated USD spend from built-in pricing tables.
+        </p>
+        <p>
+          <strong>Use Milton</strong> when you run multiple coding agents locally (Claude Code, Codex, Pi, OpenCode, Hermes, plus Git) and need conservative SQLite accounting that never conflates provider-reported spend with list-price estimates, deduplicates only on exact shared accounting keys, attributes spend to shipped Git commits or runner receipts, and emits graded operational findings with zero cloud telemetry.
+        </p>
+        <p>
+          <strong>Use Langfuse or Arize Phoenix</strong> for deployed production LLM applications that need SDK/OpenTelemetry tracing, prompt versioning, latency alerts, and shared team dashboards. <strong>Use raw JSONL + <code>jq</code></strong> when you are debugging one broken turn right now.
+        </p>
+      </div>
+    </section>
+  </div>
+</div>
+
+<main class="adm-main">
+  <!-- Full Capability Matrix -->
+  <section class="adm-section" id="matrix" aria-labelledby="matrix-heading">
+    <div class="adm-wrap">
+      <p class="adm-kicker">Side-by-side specification</p>
+      <h2 id="matrix-heading">Architectural &amp; accounting comparison</h2>
+      <p class="adm-section-lead">
+        Every row below reflects shipped behavior and explicit design boundaries rather than marketing labels.
+      </p>
+
+      <div class="adm-table-wrap">
+        <table class="adm-table matrix-table">
+          <thead>
+            <tr>
+              <th scope="col">Dimension</th>
+              <th scope="col">Milton (v0.2.3)</th>
+              <th scope="col"><code>ccusage</code></th>
+              <th scope="col">Langfuse / Phoenix</th>
+              <th scope="col">Raw JSONL + <code>jq</code></th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>Primary job</td>
+              <td>Post-hoc multi-agent accounting ledger, outcome attribution, and graded operational findings.</td>
+              <td>Fast CLI token and estimated USD spend summaries over local coding-agent logs.</td>
+              <td>Production LLM application observability, trace inspection, prompt management, and online evals.</td>
+              <td>Ad-hoc single-turn payload inspection and grepping.</td>
+            </tr>
+            <tr>
+              <td>Supported sources</td>
+              <td>Claude Code, Codex, Pi, OpenCode, Hermes, Git, plus optional runner &amp; gateway receipts.</td>
+              <td>Claude Code primary (with companion CLI support for additional coding harnesses).</td>
+              <td>Any LLM app instrumented via SDKs, wrappers, or OpenTelemetry spans.</td>
+              <td>Native files under <code>~/.claude</code>, <code>~/.codex</code>, <code>~/.pi</code>, etc.</td>
+            </tr>
+            <tr>
+              <td>Cost model</td>
+              <td>Separates <code>reported</code> vs. <code>computed</code> vs. <code>unknown</code> basis and <code>marginal</code> vs. <code>notional</code> vs. <code>included</code> kind. Refuses to invent prices by default; opt-in <code>--notional</code> list valuation.</td>
+              <td>Applies built-in per-model pricing tables to local token counts to produce immediate daily/monthly USD estimates.</td>
+              <td>Server-side pricing catalog + ingested provider usage/cost fields per trace and span.</td>
+              <td>Whatever raw fields the harness wrote (often tokens only, no USD).</td>
+            </tr>
+            <tr>
+              <td>Deduplication</td>
+              <td>Exact shared <code>accounting_key</code> + economic kind only. Never deduplicates across adapters by timestamp or matching token counts.</td>
+              <td>Deduplicates streaming/replay records within its single-harness scan pipeline.</td>
+              <td>Trace/span ID deduplication within the instrumented telemetry pipeline.</td>
+              <td>Manual; easy to double-count streaming chunks or retried turns.</td>
+            </tr>
+            <tr>
+              <td>Outcome attribution</td>
+              <td>Joins model calls → sessions → runner receipts → Git commits only on exact shared keys; keeps ambiguous and unallocated spend visible.</td>
+              <td>Not in scope (focuses on time-bucketed token &amp; spend rollups).</td>
+              <td>User-defined scores, annotations, and eval judges attached to production traces.</td>
+              <td>Manual correlation against <code>git log</code>.</td>
+            </tr>
+            <tr>
+              <td>Storage &amp; privacy</td>
+              <td>Local SQLite (<code>.milton/events.db</code>). Transcript/tool bodies hashed &amp; redacted by default unless <code>--content full</code> is passed. Zero network calls.</td>
+              <td>Local filesystem reads; stateless CLI output (no persistent ledger required).</td>
+              <td>Hosted cloud or self-hosted server/DB storing full traces and prompts for team access.</td>
+              <td>Local files on disk; full raw payloads exposed directly in terminal.</td>
+            </tr>
+            <tr>
+              <td>Runtime &amp; deps</td>
+              <td>Pure Python 3.12+ stdlib + SQLite. Zero runtime dependencies, zero background daemon.</td>
+              <td>Node.js / <code>npx</code> / <code>bunx</code> CLI; runs in seconds with no init step.</td>
+              <td>Web service + database (Postgres/ClickHouse) + SDK integration in app code.</td>
+              <td>Shell + <code>jq</code> / <code>rg</code>.</td>
+            </tr>
+            <tr>
+              <td>Failure motifs</td>
+              <td>Deterministic + evidence-bound graded findings (<code>lead</code> → <code>candidate</code> → <code>corroborated</code>) with typed locators and review receipts.</td>
+              <td>Not in scope.</td>
+              <td>Cluster/topic views and online LLM-as-a-judge evaluators on trace platforms.</td>
+              <td>None.</td>
+            </tr>
+            <tr>
+              <td>Multi-host fleet</td>
+              <td><code>milton fleet collect</code> gathers metadata-only snapshots across machines for <code>milton serve</code>.</td>
+              <td>Single machine per invocation.</td>
+              <td>Centralized by design (all instrumented apps send spans to the server).</td>
+              <td>Manual <code>ssh</code> / <code>rsync</code>.</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <!-- Honest Trade-Offs (Admiralty Ruled Rows) -->
+  <section class="adm-section" id="tradeoffs" aria-labelledby="tradeoffs-heading">
+    <div class="adm-wrap">
+      <p class="adm-kicker">Where each tool wins</p>
+      <h2 id="tradeoffs-heading">Pick the narrowest tool that answers your question</h2>
+
+      <ul class="adm-rows">
+        <li class="adm-row">
+          <div>
+            <span class="adm-row-tag">when ccusage wins</span>
+            <h3>Instant single-harness Claude spend checks</h3>
+          </div>
+          <p>
+            If you work almost exclusively in Claude Code and just want to see “roughly how many tokens and list-price dollars did I burn this week?”, <strong><code>ccusage</code> is faster and simpler than Milton</strong>. It requires no <code>milton init</code>, no SQLite store, and immediately applies maintained pricing tables so subscription users get a quick dollar estimate in one command.
+          </p>
+        </li>
+        <li class="adm-row">
+          <div>
+            <span class="adm-row-tag">when milton wins</span>
+            <h3>Conservative multi-agent accounting &amp; outcome joins</h3>
+          </div>
+          <p>
+            Once you run Claude Code alongside Codex, Pi, OpenCode, or local Ollama models, quick pricing tables start lying: subscription calls look like cash burn, local models get valued at $0.00 as if electricity were free, and overlapping runner/gateway logs double-count the same call. <strong>Milton wins</strong> by separating <code>reported</code>, <code>computed</code>, and <code>unavailable</code> amounts, deduplicating strictly on exact <code>accounting_key</code> + economic kind, and linking work to Git commits and runner receipts with explicit unallocated remainders.
+          </p>
+        </li>
+        <li class="adm-row">
+          <div>
+            <span class="adm-row-tag">when langfuse / phoenix win</span>
+            <h3>Production LLM apps &amp; team-wide live tracing</h3>
+          </div>
+          <p>
+            Milton intentionally never sits in a request hot path and never hosts a multi-tenant team server. If you are shipping a customer-facing LLM product and need live latency percentiles, prompt version diffs, online LLM judges, and alerting across an engineering org, <strong>choose Langfuse or Arize Phoenix</strong>.
+          </p>
+        </li>
+        <li class="adm-row">
+          <div>
+            <span class="adm-row-tag">when raw jsonl wins</span>
+            <h3>Debugging one broken turn right now</h3>
+          </div>
+          <p>
+            If an agent just wedged on a malformed tool payload two minutes ago, don't build a ledger — open the file under <code>~/.claude/projects/</code> or <code>~/.codex/sessions/</code> with <code>jq</code>, or drop it into the <a href="analyzer.html">Milton Browser Analyzer</a> to inspect token and cache-hit math locally in seconds.
+          </p>
+        </li>
+      </ul>
+
+      <aside class="adm-source">
+        <strong>Can you use both <code>ccusage</code> and Milton?</strong>
+        Yes. Neither tool modifies your native agent transcripts. Many engineers run <code>ccusage</code> for a quick Claude-only gut check and run <code>milton scan --since 7d</code> when auditing cross-agent cache efficiency, reconciled spend, or cost per landed commit.
+      </aside>
+    </div>
+  </section>
+
+  <!-- Try It Without Installing -->
+  <section class="adm-section" id="try" aria-labelledby="try-heading">
+    <div class="adm-wrap">
+      <p class="adm-kicker">Verify it yourself</p>
+      <h2 id="try-heading">Inspect a real trace in 10 seconds — browser or CLI</h2>
+      <p class="adm-section-lead">
+        Test Milton's conservative accounting right now in your browser (zero upload) or run the CLI offline against bundled synthetic multi-agent fixtures.
+      </p>
+
+      <div class="adm-panel">
+        <div class="adm-panel-bar">
+          <span class="adm-panel-title">Zero-install CLI verification (offline bundled fixtures)</span>
+          <button type="button" class="adm-copy-btn" data-copy-target="vs-cmd">Copy</button>
+        </div>
+        <div class="adm-panel-body">
+<pre><code id="vs-cmd">uvx --from milton-ai milton report --sample
+uvx --from milton-ai milton accounting --sample
+uvx --from milton-ai milton efficiency --sample</code></pre>
+        </div>
+      </div>
+
+      <div class="adm-cta-row" style="margin-top: 24px; margin-bottom: 0;">
+        <a class="adm-btn-primary" href="analyzer.html">Try Browser .jsonl Analyzer (100% Local)</a>
+        <a class="adm-btn-ghost" href="index.html" style="color: var(--ink); border-color: var(--rule);">Back to Milton Overview</a>
+        <a class="adm-btn-ghost" href="https://github.com/lavallee/milton/blob/main/docs/accounting.md" rel="noopener" style="color: var(--ink); border-color: var(--rule);">Read accounting.md</a>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer class="adm-footer">
+  <div class="adm-wrap">
+    <div class="adm-footer-top">
+      <a class="adm-footer-brand" href="https://lyra-forge.com" rel="noopener">
+        <img class="adm-brand-mark" src="lyra-forge-favicon.svg" alt="" width="24" height="24" aria-hidden="true">
+        <span>Lyra Forge OSS</span>
+      </a>
+      <nav class="adm-footer-links" aria-label="Milton documentation links">
+        <a href="index.html">Overview</a>
+        <a href="analyzer.html">Browser Analyzer</a>
+        <a href="vs-ccusage.html">vs. ccusage</a>
+        <a href="https://github.com/lavallee/milton" rel="noopener">GitHub</a>
+        <a href="https://pypi.org/project/milton-ai/" rel="noopener">PyPI (milton-ai)</a>
+        <a href="https://raw.githubusercontent.com/lavallee/milton/main/llms.txt" rel="noopener">llms.txt</a>
+        <a href="https://github.com/lavallee/milton/blob/main/docs/accounting.md" rel="noopener">Accounting</a>
+        <a href="https://github.com/lavallee/milton/blob/main/docs/landscape.md" rel="noopener">Landscape</a>
+      </nav>
+    </div>
+
+    <ul class="adm-siblings" aria-label="Lyra Forge Tier 1 OSS tools">
+      <li><a href="https://lavallee.github.io/somm/">somm</a></li>
+      <li><a href="https://lavallee.github.io/milton/" aria-current="page">milton</a></li>
+      <li><a href="https://lavallee.github.io/vizier/">vizier</a></li>
+      <li><a href="https://lavallee.github.io/artoo/">artoo</a></li>
+      <li><a href="https://lavallee.github.io/daymark/">daymark</a></li>
+      <li><a href="https://lavallee.github.io/spindle/">spindle</a></li>
+      <li><a href="https://lavallee.github.io/toucan/">toucan</a></li>
+      <li><a href="https://lavallee.github.io/flip/">flip</a></li>
+      <li><a href="https://lavallee.github.io/yoinker/">yoinker</a></li>
+      <li><a href="https://lavallee.github.io/leyline/">leyline</a></li>
+    </ul>
+
+    <div class="adm-footer-meta">
+      <span><a href="https://lyra-forge.com" rel="noopener">lyra-forge.com</a> · <a href="https://lavallee.github.io" rel="noopener">lavallee.github.io</a> · <a href="https://github.com/lavallee/milton" rel="noopener">GitHub</a> · <a href="https://raw.githubusercontent.com/lavallee/milton/main/llms.txt" rel="noopener">llms.txt</a></span>
+      <span>Milton v0.2.3 · Python 3.12+ · Zero runtime deps · Zero CDN · MIT</span>
+    </div>
+  </div>
+</footer>
+
+<script>
+  (function () {
+    'use strict';
+
+    function fallbackCopy(text) {
+      var ta = document.createElement('textarea');
+      ta.value = text;
+      ta.setAttribute('readonly', '');
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      try { document.execCommand('copy'); } catch (_) {}
+      document.body.removeChild(ta);
+    }
+    function copyText(text, btn) {
+      var original = btn.dataset.originalLabel || btn.textContent;
+      btn.dataset.originalLabel = original;
+      function done() {
+        btn.textContent = 'Copied';
+        btn.setAttribute('data-copied', 'true');
+        window.setTimeout(function () {
+          btn.textContent = original;
+          btn.removeAttribute('data-copied');
+        }, 1500);
+      }
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).then(done, function () { fallbackCopy(text); done(); });
+      } else {
+        fallbackCopy(text);
+        done();
+      }
+    }
+    document.querySelectorAll('[data-copy-target]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        var target = document.getElementById(btn.getAttribute('data-copy-target'));
+        if (target) copyText(target.textContent.trim(), btn);
+      });
+    });
+
+    // Day / Night Watch toggle
+    var themeBtn = document.getElementById('theme-toggle');
+    var root = document.documentElement;
+    function updateThemeLabel() {
+      if (!themeBtn) return;
+      themeBtn.textContent = root.getAttribute('data-theme') === 'dark' ? 'Day Watch' : 'Night Watch';
+    }
+    try {
+      if (window.localStorage.getItem('adm-theme') === 'dark') {
+        root.setAttribute('data-theme', 'dark');
+      }
+    } catch (_) {}
+    updateThemeLabel();
+    if (themeBtn) {
+      themeBtn.addEventListener('click', function () {
+        var next = root.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+        if (next === 'dark') root.setAttribute('data-theme', 'dark');
+        else root.removeAttribute('data-theme');
+        try { window.localStorage.setItem('adm-theme', next); } catch (_) {}
+        updateThemeLabel();
+      });
+    }
+  })();
+</script>
+</body>
+</html>
