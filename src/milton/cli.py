@@ -478,7 +478,11 @@ def _add_ingest_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--force", action="store_true", help="rescan unchanged sources")
     parser.add_argument(
         "--since",
-        help="only emit records at/after an ISO timestamp or duration such as 7d or 24h",
+        help=(
+            "only emit records at/after an ISO timestamp or duration such as 7d or 24h; "
+            "'all' reads full history. scan defaults to "
+            f"{SCAN_DEFAULT_SINCE} when neither --since nor --until is given"
+        ),
     )
     parser.add_argument("--until", help="exclusive ISO8601 end of the ingestion window")
     parser.add_argument(
@@ -735,8 +739,8 @@ def main(argv: Sequence[str] | None = None) -> int:
 
         if args.command in {"ingest", "scan"}:
             roots = _parse_sources(args.source)
-            since = _parse_since(args.since)
             until = _parse_timestamp(args.until, "--until")
+            since = _ingest_since(args.command, args.since, until)
             if since is not None and until is not None and since >= until:
                 raise MiltonError("--since must be earlier than --until")
             with MiltonStore(args.store) as store:
@@ -853,6 +857,28 @@ def _memory_audit_text(document: dict[str, JsonValue]) -> str:
             f"  {system}: inventory={raw['inventory']}, unknown-items={raw['unknown_items']}"
         )
     return "\n".join(lines)
+
+
+SCAN_DEFAULT_SINCE = "30d"
+"""Window ``milton scan`` reads when the caller names none.
+
+An unbounded scan of every built-in adapter on a busy host ran for hours and
+grew the store past 10 GB, so the one-pass command is bounded unless asked.
+``milton ingest`` keeps reading full history by default, and ``fleet collect``
+always passes its own window."""
+
+
+def _ingest_since(command: str, value: str | None, until: datetime | None) -> datetime | None:
+    if value is not None and value.strip().lower() == "all":
+        return None
+    if value is None and until is None and command == "scan":
+        print(
+            f"milton: scan reads the last {SCAN_DEFAULT_SINCE} by default; "
+            "pass --since all for full history",
+            file=sys.stderr,
+        )
+        return _parse_since(SCAN_DEFAULT_SINCE)
+    return _parse_since(value)
 
 
 def _parse_since(value: str | None) -> datetime | None:
