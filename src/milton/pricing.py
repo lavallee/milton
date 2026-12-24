@@ -36,7 +36,7 @@ from milton.model import (
     NormalizedEvent,
 )
 
-PRICING_TABLE_VERSION = "2026-11-23"
+PRICING_TABLE_VERSION = "2026-12-24"
 NOTIONAL_PRICING_VERSION = f"milton-list-prices/{PRICING_TABLE_VERSION}"
 _MILLION = Decimal(1_000_000)
 
@@ -87,18 +87,26 @@ BUILTIN_PRICES: tuple[ModelPrice, ...] = (
     _price("anthropic", "claude-fable-5-2", "8", "0.20", "10", "40", _ANTHROPIC),
     _price("anthropic", "claude-fable-5-1", "10", "0.25", "12.50", "50", _ANTHROPIC),
     _price("anthropic", "claude-fable-5", "10", "1", "12.50", "50", _ANTHROPIC),
+    _price("anthropic", "claude-opus-5-6", "4", "0.20", "5", "20", _ANTHROPIC),
     _price("anthropic", "claude-opus-5-5", "4", "0.20", "5", "20", _ANTHROPIC),
     _price("anthropic", "claude-opus-5", "5", "0.50", "6.25", "25", _ANTHROPIC),
     _price("anthropic", "claude-opus-4-8", "5", "0.50", "6.25", "25", _ANTHROPIC),
     _price("anthropic", "claude-opus-4-7", "5", "0.50", "6.25", "25", _ANTHROPIC),
     _price("anthropic", "claude-opus-4-6", "5", "0.50", "6.25", "25", _ANTHROPIC),
+    _price("anthropic", "claude-sonnet-5-6", "2", "0.10", "2.50", "10", _ANTHROPIC),
     _price("anthropic", "claude-sonnet-5-5", "2", "0.10", "2.50", "10", _ANTHROPIC),
     _price("anthropic", "claude-sonnet-5", "2", "0.20", "2.50", "10", _ANTHROPIC),
-    # Haiku 5.5 doubles past 100K-token prompts; the short-prompt rate is used.
+    _price("anthropic", "claude-sonnet-4-6", "3", "0.30", "3.75", "15", _ANTHROPIC),
+    # Haiku 5.5 costs five times as much past 100K-token prompts; the short-prompt rate is used.
     _price("anthropic", "claude-haiku-5-5", "0.10", "0.01", "0.125", "0.50", _ANTHROPIC),
+    _price("openai", "gpt-6.3-astra", "8", "0.40", "10", "40", _OPENAI),
     _price("openai", "gpt-6.2-astra", "8", "0.40", "10", "40", _OPENAI),
     _price("openai", "gpt-6.2-sol", "2", "0.10", "2.50", "10", _OPENAI),
     _price("openai", "gpt-6.1-sol", "2", "0.10", "2.50", "10", _OPENAI),
+    _price("openai", "gpt-6.1-terra", "1", "0.05", "1.25", "5", _OPENAI),
+    _price("openai", "gpt-6-luna", "0.10", "0.01", "0.125", "0.50", _OPENAI),
+    _price("openai", "gpt-5.6-sol", "5", "0.50", "6.25", "30", _OPENAI),
+    _price("openai", "gpt-5.6-luna", "0.20", "0.02", "0.25", "1.20", _OPENAI),
 )
 
 _DATE_SUFFIX = re.compile(r"-\d{8}$")
