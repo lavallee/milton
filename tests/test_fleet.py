@@ -275,3 +275,25 @@ ssh = "local"
     )
     assert main(["fleet", "collect", "--hosts", str(manifest), "--out", str(tmp_path / "o")]) == 1
     assert "broken: error" in capsys.readouterr().out
+
+
+def test_merge_commits_once_per_host(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    (tmp_path / "claude" / "project").mkdir(parents=True)
+    shutil.copy(FIXTURES / "claude_code" / "session-1.jsonl", tmp_path / "claude" / "project")
+    out = tmp_path / "fleet"
+    collect_fleet(_local_config(tmp_path), out)
+    with MiltonStore(out / "local-a" / "events.db", read_only=True) as store:
+        links = len(store.crosswalk_records()) + len(store.relation_records())
+    batches: list[Path] = []
+    write_batch = MiltonStore.write_batch
+
+    def counted(self: MiltonStore) -> object:
+        batches.append(self.path)
+        return write_batch(self)
+
+    monkeypatch.setattr(MiltonStore, "write_batch", counted)
+    snapshot = _plain(merge_fleet(out, ["local-a"], since=None))
+
+    assert links > 0
+    assert snapshot["merge"]["local-a"]["links"] == links
+    assert len(batches) == 1

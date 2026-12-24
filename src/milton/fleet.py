@@ -18,7 +18,7 @@ import shutil
 import sqlite3
 import subprocess
 import tomllib
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import datetime
@@ -26,10 +26,12 @@ from functools import partial
 from pathlib import Path
 from typing import cast
 
+from milton.efficiency import build_efficiency
 from milton.errors import MiltonError
 from milton.model import JsonValue, format_datetime, utc_now
 from milton.pricing import PriceTable, build_notional_summary
-from milton.store import MiltonStore
+from milton.report import build_report
+from milton.store import MiltonStore, events_since
 
 SNAPSHOT_SCHEMA_VERSION = 1
 INDEX_SCHEMA_VERSION = 1
@@ -311,19 +313,28 @@ def build_snapshot(
     table = prices or PriceTable.builtin()
     since_text = format_datetime(since) if since else None
     with MiltonStore(store_path, read_only=True, immutable=True) as store:
-        report = store.report(since=since_text)
-        outcomes = store.outcome_attribution(since=since_text).to_dict()
-        notional = build_notional_summary(store.events(since=since_text), table)
-        notional_outcomes = store.outcome_attribution(since=since_text, notional=table).to_dict()
-        efficiency = store.efficiency(since=since_text).to_dict()
+        # Parse the store once and share the events. Each projection reading its
+        # own copy made a snapshot seven full parses and two copies in memory.
+        events = tuple(store.events())
+        window = events_since(events, since_text)
+        report = build_report(window, source_coverage=store.source_coverage()).to_dict()
+        # Keep only the summaries: the full projections hold a record per cost.
+        outcomes = _outcome_summary(
+            store.outcome_attribution(since=since_text, events=events).to_dict()
+        )
+        notional = build_notional_summary(window, table)
+        notional_outcomes = _outcome_summary(
+            store.outcome_attribution(since=since_text, notional=table, events=events).to_dict()
+        )
+        efficiency = build_efficiency(window).to_dict()
     return {
         "schema_version": SNAPSHOT_SCHEMA_VERSION,
         "generated_at": format_datetime(utc_now()),
         "window": {"since": since_text},
-        "report": report.to_dict(),
-        "outcomes": _outcome_summary(outcomes),
+        "report": report,
+        "outcomes": outcomes,
         "notional": notional.to_dict(),
-        "notional_outcomes": _outcome_summary(notional_outcomes),
+        "notional_outcomes": notional_outcomes,
         "efficiency": efficiency,
     }
 
@@ -357,24 +368,16 @@ def merge_fleet(
                 continue
             counts = {"events": 0, "duplicates": 0, "conflicts": 0, "links": 0}
             # Collection replaces this file whole and never writes into it.
-            with MiltonStore(source, read_only=True, immutable=True) as store:
-                with merged.write_batch():
-                    for event in store.events():
-                        try:
-                            inserted = merged.append_event(event)
-                        except MiltonError:
-                            counts["conflicts"] += 1
-                            continue
-                        counts["events" if inserted else "duplicates"] += 1
-                appends: list[Callable[[], bool]] = [
-                    partial(merged.append_crosswalk, crosswalk)
-                    for crosswalk in store.crosswalk_records()
-                ]
-                appends += [
-                    partial(merged.append_relation, relation)
-                    for relation in store.relation_records()
-                ]
-                for append in appends:
+            with (
+                MiltonStore(source, read_only=True, immutable=True) as store,
+                # One transaction per host: a commit per link costs a disk sync each.
+                merged.write_batch(),
+            ):
+                inserted, duplicates, conflicts = merged.append_events_from(store)
+                counts["events"] += inserted
+                counts["duplicates"] += duplicates
+                counts["conflicts"] += conflicts
+                for append in _link_appends(merged, store):
                     try:
                         counts["links"] += int(append())
                     except MiltonError:
@@ -394,6 +397,13 @@ def merge_fleet(
     snapshot["merge"] = merge
     _write_json(fleet_dir / "snapshot.json", snapshot)
     return snapshot
+
+
+def _link_appends(merged: MiltonStore, store: MiltonStore) -> Iterator[Callable[[], bool]]:
+    for crosswalk in store.crosswalk_records():
+        yield partial(merged.append_crosswalk, crosswalk)
+    for relation in store.relation_records():
+        yield partial(merged.append_relation, relation)
 
 
 def _clear_staging(directory: Path) -> None:

@@ -186,6 +186,18 @@ _REFERENCE_EVENT_MAP: dict[str, tuple[str, EventKind]] = {
 }
 
 
+def events_since(
+    events: tuple[NormalizedEvent, ...], since: str | None
+) -> tuple[NormalizedEvent, ...]:
+    """The loaded events that ``MiltonStore.events(since=since)`` would select."""
+
+    if since is None:
+        return events
+    # Compare text, as the SQL does: formatted times vary in length, so text and
+    # datetime order can differ within one second.
+    return tuple(event for event in events if format_datetime(event.occurred_at) >= since)
+
+
 class _SnapshotDirectory:
     """A temporary directory that a later process can remove if this one is killed.
 
@@ -381,6 +393,39 @@ class MiltonStore:
                 ) from error
         return True
 
+    def append_events_from(self, source: MiltonStore) -> tuple[int, int, int]:
+        """Copy another store's events: ``(inserted, duplicates, conflicts)``.
+
+        Rows were validated when ``source`` accepted them, so they are copied
+        without parsing. As with ``append_event``, an existing record wins over a
+        different one with the same identity; that is counted, not raised.
+        """
+
+        columns = (
+            "event_id, kind, adapter, native_id, source_location, occurred_at, "
+            "recorded_at, session_id, parent_event_id, document_json"
+        )
+        inserted = duplicates = conflicts = 0
+        with nullcontext() if self._connection.in_transaction else self._connection:
+            for row in source._connection.execute(
+                f"SELECT {columns} FROM events"  # noqa: S608
+            ):
+                if self._connection.execute(
+                    f"INSERT INTO events ({columns}) "  # noqa: S608
+                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING",
+                    tuple(row),
+                ).rowcount:
+                    inserted += 1
+                    continue
+                existing = self._connection.execute(
+                    "SELECT document_json FROM events WHERE event_id = ?", (row["event_id"],)
+                ).fetchone()
+                if existing is not None and existing["document_json"] == row["document_json"]:
+                    duplicates += 1
+                else:
+                    conflicts += 1
+        return inserted, duplicates, conflicts
+
     def append_events(self, events: Iterable[NormalizedEvent]) -> tuple[int, int]:
         inserted = 0
         replayed = 0
@@ -541,19 +586,26 @@ class MiltonStore:
         until: str | None = None,
         outcome_types: Iterable[str] | None = None,
         notional: PriceTable | None = None,
+        events: tuple[NormalizedEvent, ...] | None = None,
     ) -> OutcomeAttributionProjection:
         """Reconcile accounting-selected costs to current exact outcome paths.
 
         With a price table, unpriced usage is valued at list price in memory
         (``kind=notional``) and attributed alongside priced observations.
+        ``events`` takes this store's complete ``events()``, already loaded, so a
+        caller computing several projections parses the store once.
         """
 
-        window_events = tuple(self.events(since=since, until=until))
-        cost_event_ids = {event.event_id for event in window_events if event.kind is EventKind.COST}
+        all_events = tuple(self.events()) if events is None else events
+        cost_event_ids = {
+            event.event_id
+            for event in events_since(all_events, since)
+            if event.kind is EventKind.COST
+            and (until is None or format_datetime(event.occurred_at) < until)
+        }
         coverage: dict[str, JsonValue] = {
             name: summary.to_dict() for name, summary in sorted(self.source_coverage().items())
         }
-        all_events = tuple(self.events())
         if notional is not None:
             all_events = with_notional(all_events, notional)
         return build_outcome_attribution(

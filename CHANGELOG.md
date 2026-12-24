@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **Faster fleet collection:** the fleet merge commits once per host instead of
+  once per link, and copies events without parsing them again. A snapshot parses
+  its store once instead of seven times. Outputs are unchanged.
+
 ### Fixed
 
 - **Temporary store copies left behind by killed processes:** `milton fleet
