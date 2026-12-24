@@ -5,10 +5,11 @@ from __future__ import annotations
 import json
 import shutil
 import sqlite3
+import sys
 import tempfile
 from collections import deque
 from collections.abc import Iterable, Iterator
-from contextlib import contextmanager, nullcontext
+from contextlib import contextmanager, nullcontext, suppress
 from datetime import datetime
 from decimal import Decimal
 from pathlib import Path
@@ -46,6 +47,12 @@ from milton.relations import (
     TypedRef,
 )
 from milton.report import MiltonReport, SourceCoverageSummary, build_report
+
+if sys.platform != "win32":
+    import fcntl
+
+_SNAPSHOT_PREFIX = "milton-readonly-"
+_SNAPSHOT_LOCK = "owner.lock"
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS schema_meta (
@@ -179,16 +186,70 @@ _REFERENCE_EVENT_MAP: dict[str, tuple[str, EventKind]] = {
 }
 
 
+class _SnapshotDirectory:
+    """A temporary directory that a later process can remove if this one is killed.
+
+    ``TemporaryDirectory`` cleans up only when Python exits normally. SIGKILL and
+    an unhandled SIGTERM skip it, so the owner also holds a file lock, which the
+    kernel releases however the process ends.
+    """
+
+    def __init__(self) -> None:
+        self._remove_abandoned()
+        self._directory = tempfile.TemporaryDirectory(prefix=_SNAPSHOT_PREFIX)
+        self.path = Path(self._directory.name)
+        unclaimed = self.path / f"{_SNAPSHOT_LOCK}.new"
+        self._lock = unclaimed.open("wb")
+        if sys.platform != "win32":
+            # Lock before renaming: a visible lock file nobody holds always means
+            # a dead owner. Without lock support the directory is never reclaimed.
+            with suppress(OSError):
+                fcntl.flock(self._lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                unclaimed.rename(self.path / _SNAPSHOT_LOCK)
+
+    def cleanup(self) -> None:
+        try:
+            self._directory.cleanup()
+        finally:
+            self._lock.close()
+
+    @staticmethod
+    def _remove_abandoned() -> None:
+        """Remove snapshots whose owner is dead; skip any without a lock file."""
+
+        if sys.platform == "win32":
+            return
+        for lock_path in Path(tempfile.gettempdir()).glob(f"{_SNAPSHOT_PREFIX}*/{_SNAPSHOT_LOCK}"):
+            with suppress(OSError), lock_path.open("r+b") as lock:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                shutil.rmtree(lock_path.parent)
+
+
 class MiltonStore:
     """Transactional local index; adapters can ingest independently and idempotently."""
 
     SCHEMA_VERSION = 1
 
-    def __init__(self, path: str | Path, *, read_only: bool = False) -> None:
+    def __init__(
+        self, path: str | Path, *, read_only: bool = False, immutable: bool = False
+    ) -> None:
+        """Open a store.
+
+        ``read_only`` reads a private copy, because a live writer may change the
+        file. Add ``immutable`` only when nothing can write to this file while it
+        is open: the store is then read in place, unless it has WAL content.
+        """
+
+        if immutable and not read_only:
+            raise ValueError("immutable requires read_only")
         self.path = Path(path)
-        self._read_snapshot: tempfile.TemporaryDirectory[str] | None = None
+        self._read_snapshot: _SnapshotDirectory | None = None
         if read_only:
-            self._connection = self._open_read_snapshot()
+            self._connection = (
+                self._open_in_place()
+                if immutable and not self._has_journal_content()
+                else self._open_read_snapshot()
+            )
         else:
             self.path.parent.mkdir(parents=True, exist_ok=True)
             self._connection = sqlite3.connect(self.path)
@@ -201,12 +262,23 @@ class MiltonStore:
             self._connection.execute("PRAGMA journal_mode = WAL")
             self._initialize()
 
+    def _has_journal_content(self) -> bool:
+        """Whether part of the state is outside the main file, where SQLite looks for it."""
+
+        sidecars = [Path(f"{self.path.resolve()}{suffix}") for suffix in ("-wal", "-journal")]
+        return any(sidecar.exists() and sidecar.stat().st_size > 0 for sidecar in sidecars)
+
+    def _open_in_place(self) -> sqlite3.Connection:
+        """Read the main file alone; SQLite takes no locks and creates no sidecars."""
+
+        return sqlite3.connect(f"{self.path.resolve().as_uri()}?mode=ro&immutable=1", uri=True)
+
     def _open_read_snapshot(self) -> sqlite3.Connection:
         """Copy the SQLite state so reads never create source WAL/SHM sidecars."""
 
-        snapshot = tempfile.TemporaryDirectory(prefix="milton-readonly-")
+        snapshot = _SnapshotDirectory()
         self._read_snapshot = snapshot
-        snapshot_path = Path(snapshot.name) / "events.db"
+        snapshot_path = snapshot.path / "events.db"
         try:
             shutil.copyfile(self.path, snapshot_path)
             for suffix in ("-wal", "-shm", "-journal"):

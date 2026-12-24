@@ -23,6 +23,7 @@ from milton.fleet import (
     scan_script,
 )
 from milton.serve import fleet_summary, make_handler
+from milton.store import MiltonStore
 
 FIXTURES = Path(__file__).parent / "fixtures"
 
@@ -152,6 +153,64 @@ def test_failed_host_keeps_previous_snapshot(tmp_path: Path) -> None:
     assert "timed out" in str(entry["error"])
     assert (out / "local-a" / "snapshot.json").exists()
     assert _plain(read_index(out))["hosts"][0]["status"] == "unreachable"
+
+
+def test_collect_copies_no_store_to_the_temporary_directory(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (tmp_path / "claude" / "project").mkdir(parents=True)
+    shutil.copy(FIXTURES / "claude_code" / "session-1.jsonl", tmp_path / "claude" / "project")
+
+    def refuse(self: MiltonStore) -> None:
+        raise AssertionError(f"copied {self.path}")
+
+    monkeypatch.setattr(MiltonStore, "_open_read_snapshot", refuse)
+    out = tmp_path / "fleet"
+    index = _plain(collect_fleet(_local_config(tmp_path), out))
+
+    assert index["hosts"][0]["status"] == "ok"
+    assert index["fleet"]["status"] == "ok"
+    for name in ("local-a", "_fleet"):
+        assert {item.name for item in (out / name).iterdir()} == {"events.db", "snapshot.json"}
+
+
+def test_partial_stores_from_a_killed_run_are_removed_before_scanning(tmp_path: Path) -> None:
+    out = tmp_path / "fleet"
+    leftovers = [
+        out / name / f"events.db.incoming{suffix}"
+        for name in ("local-a", "_fleet")
+        for suffix in ("", "-wal", "-shm")
+    ]
+    for leftover in leftovers:
+        leftover.parent.mkdir(parents=True, exist_ok=True)
+        leftover.write_bytes(b"partial")
+    present_at_scan: list[Path] = []
+
+    def unreachable(argv: Sequence[str], timeout: int) -> subprocess.CompletedProcess[str]:
+        present_at_scan.extend(path for path in leftovers if path.exists())
+        return subprocess.CompletedProcess(list(argv), 255, "", "ssh: connect timed out")
+
+    collect_fleet(_local_config(tmp_path), out, runner=unreachable)
+    assert present_at_scan == []
+
+
+def test_failed_merge_removes_its_partial_store_and_keeps_the_last_good_one(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (tmp_path / "claude").mkdir()
+    out = tmp_path / "fleet"
+    config = _local_config(tmp_path)
+    collect_fleet(config, out)
+    good = (out / "_fleet" / "events.db").read_bytes()
+
+    def disk_full(self: MiltonStore) -> None:
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(MiltonStore, "crosswalk_records", disk_full)
+    index = _plain(collect_fleet(config, out))
+    assert index["fleet"]["status"] == "error"
+    assert (out / "_fleet" / "events.db").read_bytes() == good
+    assert not list((out / "_fleet").glob("events.db.incoming*"))
 
 
 def test_collect_rejects_unknown_host(tmp_path: Path) -> None:
