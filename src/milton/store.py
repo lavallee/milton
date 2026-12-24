@@ -186,6 +186,10 @@ _REFERENCE_EVENT_MAP: dict[str, tuple[str, EventKind]] = {
 }
 
 
+def _normalized(document: str) -> str:
+    return canonical_json(NormalizedEvent.from_dict(json.loads(document)).to_dict())
+
+
 def events_since(
     events: tuple[NormalizedEvent, ...], since: str | None
 ) -> tuple[NormalizedEvent, ...]:
@@ -397,7 +401,7 @@ class MiltonStore:
         """Copy another store's events: ``(inserted, duplicates, conflicts)``.
 
         Rows were validated when ``source`` accepted them, so they are copied
-        without parsing. As with ``append_event``, an existing record wins over a
+        without parsing and keep their stored text. As with ``append_event``, an existing record wins over a
         different one with the same identity; that is counted, not raised.
         """
 
@@ -420,7 +424,15 @@ class MiltonStore:
                 existing = self._connection.execute(
                     "SELECT document_json FROM events WHERE event_id = ?", (row["event_id"],)
                 ).fetchone()
-                if existing is not None and existing["document_json"] == row["document_json"]:
+                same = existing is not None and existing["document_json"] == row["document_json"]
+                if not same:
+                    # Text can differ only because one store predates an added field.
+                    # Parsing also rejects an event this version cannot read.
+                    document = _normalized(row["document_json"])
+                    same = (
+                        existing is not None and _normalized(existing["document_json"]) == document
+                    )
+                if same:
                     duplicates += 1
                 else:
                     conflicts += 1

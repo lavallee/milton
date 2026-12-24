@@ -15,7 +15,7 @@ from milton.activity import build_activity
 from milton.adapters import ContentPolicy, PiAdapter
 from milton.adapters.base import AdapterRecord, ReadStats, SourceRead
 from milton.crosswalk import CrosswalkRecord, ExternalIdentity, JoinMethod, JoinState
-from milton.errors import RecordConflictError
+from milton.errors import RecordConflictError, ValidationError
 from milton.ingest import Ingestor
 from milton.model import (
     CostPayload,
@@ -24,6 +24,7 @@ from milton.model import (
     OutcomeStatus,
     SessionPayload,
     SourceRef,
+    canonical_json,
     format_datetime,
 )
 from milton.pricing import PriceTable
@@ -418,6 +419,44 @@ def test_append_events_from_counts_a_native_identity_clash(tmp_path: Path) -> No
         target._connection.execute("UPDATE events SET event_id = 'other'")
         target._connection.commit()
         assert target.append_events_from(source) == (0, 0, 1)
+
+
+@pytest.mark.parametrize("old_side", ["source.db", "target.db"])
+def test_append_events_from_matches_an_older_document(tmp_path: Path, old_side: str) -> None:
+    event = cost_event()
+    raw = event.to_dict()
+    payload = raw["payload"]
+    assert isinstance(payload, dict)
+    for added_later in ("basis", "kind", "accounting_key"):
+        payload.pop(added_later, None)
+    old = canonical_json(raw)
+    assert old != canonical_json(event.to_dict())
+    for name in ("source.db", "target.db"):
+        with MiltonStore(tmp_path / name) as store:
+            store.append_event(event)
+            if name == old_side:
+                store._connection.execute("UPDATE events SET document_json = ?", (old,))
+                store._connection.commit()
+    with (
+        MiltonStore(tmp_path / "source.db") as source,
+        MiltonStore(tmp_path / "target.db") as target,
+    ):
+        assert target.append_events_from(source) == (0, 1, 0)
+
+
+def test_append_events_from_rejects_an_unreadable_collision(tmp_path: Path) -> None:
+    event = cost_event()
+    with (
+        MiltonStore(tmp_path / "source.db") as source,
+        MiltonStore(tmp_path / "target.db") as target,
+    ):
+        source.append_event(event)
+        target.append_event(event)
+        unreadable = canonical_json({**event.to_dict(), "schema_version": 2})
+        source._connection.execute("UPDATE events SET document_json = ?", (unreadable,))
+        source._connection.commit()
+        with pytest.raises(ValidationError):
+            target.append_events_from(source)
 
 
 def test_preloaded_events_match_the_store_window(tmp_path: Path) -> None:
