@@ -155,6 +155,10 @@ uv run milton init
 uv run milton scan --since 7d
 ```
 
+`milton scan` with neither `--since` nor `--until` reads only the last 30 days
+and says so on stderr. Pass `--since all` for full history. `milton ingest`
+still reads full history by default.
+
 By default Milton creates `.milton/events.db` and
 `.milton/findings.jsonl`. Nothing is transmitted off the machine. Transcript,
 tool, George context, and commit-message bodies are hashed and redacted unless
