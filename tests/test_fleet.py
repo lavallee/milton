@@ -19,6 +19,7 @@ from milton.fleet import (
     FleetHost,
     collect_fleet,
     load_fleet_config,
+    merge_fleet,
     read_index,
     scan_script,
 )

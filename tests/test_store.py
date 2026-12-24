@@ -26,8 +26,8 @@ from milton.model import (
     SourceRef,
     format_datetime,
 )
-from milton.relations import RelationKind, RelationMethod, RelationRecord, TypedRef
 from milton.pricing import PriceTable
+from milton.relations import RelationKind, RelationMethod, RelationRecord, TypedRef
 from milton.store import MiltonStore, events_since
 
 NOW = datetime(2026, 7, 17, 12, tzinfo=UTC)
