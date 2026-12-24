@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **Temporary store copies left behind by killed processes:** `milton fleet
+  collect` now reads its own stores in place instead of copying each one to the
+  temporary directory. Other read-only opens still copy, and remove copies whose
+  owning process was killed. Copies made by earlier versions carry no owner lock,
+  so they are never removed automatically; delete those by hand.
+- **Partial fleet stores left behind by killed collections:** the next collection
+  removes `events.db.incoming*` before it scans rather than when it merges, and a
+  failed merge removes its own.
+
 ## [0.2.3] — 2026-12-12
 
 ### Added

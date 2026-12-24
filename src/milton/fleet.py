@@ -180,6 +180,7 @@ def collect_host(
     }
     host_dir = out_dir / host.name
     host_dir.mkdir(parents=True, exist_ok=True)
+    _clear_staging(host_dir)
     try:
         scan = runner(_scan_argv(config, host), config.timeout_seconds)
     except (subprocess.TimeoutExpired, OSError) as error:
@@ -235,6 +236,9 @@ def collect_fleet(
         raise MiltonError(f"hosts not in manifest: {', '.join(sorted(unknown))}")
     selected = [host for host in config.hosts if not only or host.name in only]
     out_dir.mkdir(parents=True, exist_ok=True)
+    # A killed run leaves its partial merge behind, often larger than the store
+    # itself. Free that space before the scans and copies need it.
+    _clear_staging(out_dir / FLEET_NAME)
     since = _duration_start(config.since)
     with ThreadPoolExecutor(max_workers=max(1, workers)) as pool:
         results = list(
@@ -277,6 +281,7 @@ def collect_fleet(
         merge_fleet(out_dir, collected, since=since)
         fleet.update(status="ok", generated_at=format_datetime(utc_now()))
     except (MiltonError, OSError, sqlite3.Error) as error:
+        _clear_staging(out_dir / FLEET_NAME)
         fleet.update(status="error", error=str(error)[-_STDERR_TAIL:])
     index["fleet"] = fleet
     _write_json(out_dir / "index.json", index)
@@ -298,13 +303,14 @@ def build_snapshot(
     ``outcomes`` attributes selected (priced) observations only. ``notional``
     values the unpriced usage in the window at list price, and
     ``notional_outcomes`` attributes priced plus notional amounts together.
+    Nothing may write to ``store_path`` while this runs.
     """
 
     if not store_path.exists():
         raise MiltonError(f"event store does not exist: {store_path}")
     table = prices or PriceTable.builtin()
     since_text = format_datetime(since) if since else None
-    with MiltonStore(store_path, read_only=True) as store:
+    with MiltonStore(store_path, read_only=True, immutable=True) as store:
         report = store.report(since=since_text)
         outcomes = store.outcome_attribution(since=since_text).to_dict()
         notional = build_notional_summary(store.events(since=since_text), table)
@@ -342,8 +348,7 @@ def merge_fleet(
     fleet_dir = out_dir / FLEET_NAME
     fleet_dir.mkdir(parents=True, exist_ok=True)
     staging = fleet_dir / "events.db.incoming"
-    for suffix in ("", "-wal", "-shm"):
-        Path(f"{staging}{suffix}").unlink(missing_ok=True)
+    _clear_staging(fleet_dir)
     merge: dict[str, JsonValue] = {}
     with MiltonStore(staging) as merged:
         for host in hosts:
@@ -351,7 +356,8 @@ def merge_fleet(
             if not source.exists():
                 continue
             counts = {"events": 0, "duplicates": 0, "conflicts": 0, "links": 0}
-            with MiltonStore(source, read_only=True) as store:
+            # Collection replaces this file whole and never writes into it.
+            with MiltonStore(source, read_only=True, immutable=True) as store:
                 with merged.write_batch():
                     for event in store.events():
                         try:
@@ -388,6 +394,11 @@ def merge_fleet(
     snapshot["merge"] = merge
     _write_json(fleet_dir / "snapshot.json", snapshot)
     return snapshot
+
+
+def _clear_staging(directory: Path) -> None:
+    for suffix in ("", "-wal", "-shm", "-journal"):
+        (directory / f"events.db.incoming{suffix}").unlink(missing_ok=True)
 
 
 def index_hosts(index: dict[str, JsonValue]) -> list[dict[str, JsonValue]]:

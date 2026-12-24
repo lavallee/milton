@@ -1,3 +1,8 @@
+import os
+import signal
+import subprocess
+import sys
+import tempfile
 from collections.abc import Iterator
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
@@ -276,3 +281,109 @@ def test_ingest_batches_preserve_prefix_and_retry_while_other_sources_continue(
         assert second.sources_failed == 1 and second.sources_unchanged == 1
         assert second.events_inserted == 0
         assert second.replayed == (0 if failure == "open" else 258)
+
+
+def _directory_state(directory: Path) -> dict[str, tuple[bytes, int]]:
+    return {
+        item.name: (item.read_bytes(), item.stat().st_mtime_ns)
+        for item in directory.iterdir()
+        if item.is_file()
+    }
+
+
+@pytest.fixture
+def snapshot_root(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    root = tmp_path / "tmp"
+    root.mkdir()
+    monkeypatch.setenv("TMPDIR", str(root))
+    monkeypatch.setattr(tempfile, "tempdir", None)
+    return root
+
+
+_HOLD_OPEN = """
+import sys
+from milton.store import MiltonStore
+store = MiltonStore(sys.argv[1], read_only=True)
+print("open", flush=True)
+sys.stdin.read()
+"""
+
+
+def _hold_open(path: Path) -> subprocess.Popen[str]:
+    source = str(Path(__file__).parents[1] / "src")
+    process = subprocess.Popen(
+        [sys.executable, "-c", _HOLD_OPEN, str(path)],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        text=True,
+        env={**os.environ, "PYTHONPATH": source},
+    )
+    assert process.stdout is not None
+    assert process.stdout.readline() == "open\n"
+    return process
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="needs flock")
+@pytest.mark.parametrize("kill_signal", [signal.SIGTERM, signal.SIGKILL])
+def test_killed_reader_is_reclaimed_but_live_and_unowned_copies_are_kept(
+    tmp_path: Path, snapshot_root: Path, kill_signal: signal.Signals
+) -> None:
+    path = tmp_path / "events.db"
+    with MiltonStore(path) as store:
+        store.append_event(cost_event())
+    legacy = snapshot_root / "milton-readonly-legacy"
+    legacy.mkdir()
+    (legacy / "events.db").write_bytes(b"made by an earlier version")
+
+    killed = _hold_open(path)
+    (abandoned,) = set(snapshot_root.iterdir()) - {legacy}
+    killed.send_signal(kill_signal)
+    killed.communicate()
+    assert (abandoned / "events.db").exists()
+
+    live = _hold_open(path)
+    try:
+        assert not abandoned.exists()
+        (in_use,) = set(snapshot_root.iterdir()) - {legacy}
+        with MiltonStore(path, read_only=True) as reader:
+            assert len(list(reader.events())) == 1
+            assert (in_use / "events.db").exists()
+        assert set(snapshot_root.iterdir()) == {legacy, in_use}
+    finally:
+        live.communicate(input="")
+    assert set(snapshot_root.iterdir()) == {legacy}
+
+
+def test_immutable_read_uses_the_source_and_leaves_no_files(
+    tmp_path: Path, snapshot_root: Path
+) -> None:
+    # Characters that mean something in a SQLite URI must stay part of the path.
+    directory = tmp_path / "a?b#c%20d"
+    path = directory / "events.db"
+    with MiltonStore(path) as store:
+        store.append_event(cost_event())
+    before = _directory_state(directory)
+    with MiltonStore(path, read_only=True, immutable=True) as reader:
+        assert len(list(reader.events())) == 1
+        assert list(snapshot_root.iterdir()) == []
+        assert _directory_state(directory) == before
+    assert _directory_state(directory) == before
+
+
+def test_immutable_read_includes_wal_content(tmp_path: Path, snapshot_root: Path) -> None:
+    directory = tmp_path / "source"
+    path = directory / "events.db"
+    with MiltonStore(path) as writer:
+        writer.append_event(cost_event())
+        before = _directory_state(directory)
+        assert before["events.db-wal"][0]
+        with MiltonStore(path, read_only=True, immutable=True) as reader:
+            assert len(list(reader.events())) == 1
+        assert _directory_state(directory) == before
+    assert list(snapshot_root.iterdir()) == []
+
+
+def test_immutable_requires_read_only(tmp_path: Path) -> None:
+    with pytest.raises(ValueError, match="read_only"):
+        MiltonStore(tmp_path / "events.db", immutable=True)
+    assert not (tmp_path / "events.db").exists()
