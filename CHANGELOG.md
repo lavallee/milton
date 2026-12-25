@@ -17,7 +17,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Faster fleet collection:** the fleet merge commits once per host instead of
   once per link, and copies events without parsing them again. A snapshot parses
-  its store once instead of seven times. Snapshots and merge counts are unchanged.
+  its store once instead of seven times. Outcome attribution looks up only the
+  outcomes a cost can reach. Snapshots and merge counts are unchanged.
 
 ### Fixed
 
