@@ -331,18 +331,28 @@ def build_outcome_attribution(
     graph = _build_graph(tuple(crosswalks), current_relations, all_events)
     barnowl_receipt_walks = _barnowl_receipt_walks(current_relations)
     distance = _distance_to_targets(graph, (candidate.reference for candidate in candidates))
+    # Costs times candidates grows with the square of the store, and a cost
+    # reaches few candidates, so look candidates up by reference instead.
+    candidates_by_reference: dict[TypedRef, list[OutcomeCandidate]] = {}
+    for candidate in candidates:
+        candidates_by_reference.setdefault(candidate.reference, []).append(candidate)
+    receipt_targets: dict[TypedRef, set[TypedRef]] = {}
+    for call, target in barnowl_receipt_walks:
+        receipt_targets.setdefault(call, set()).add(target)
     records: list[OutcomeAttributionRecord] = []
     for cost in sorted(selected_costs, key=lambda item: (item.occurred_at, item.event_id)):
         roots, lineage_event_ids = _cost_roots(cost, by_id)
+        exact_root = _exact_somm_call_root(cost, by_id)
         records.append(
             _attribute_cost(
                 cost,
                 roots,
                 lineage_event_ids,
-                candidates,
+                candidates_by_reference,
                 graph,
-                exact_somm_call_root=_exact_somm_call_root(cost, by_id),
+                exact_somm_call_root=exact_root,
                 barnowl_receipt_walks=barnowl_receipt_walks,
+                receipt_targets=receipt_targets.get(exact_root, set()) if exact_root else set(),
                 max_depth=max_depth,
                 distance=distance,
             )
@@ -377,11 +387,12 @@ def _attribute_cost(
     cost: NormalizedEvent,
     roots: tuple[TypedRef, ...],
     lineage_event_ids: tuple[str, ...],
-    candidates: tuple[OutcomeCandidate, ...],
+    candidates_by_reference: dict[TypedRef, list[OutcomeCandidate]],
     graph: dict[TypedRef, tuple[_Edge, ...]],
     *,
     exact_somm_call_root: TypedRef | None,
     barnowl_receipt_walks: dict[tuple[TypedRef, TypedRef], tuple[_Walk, ...]],
+    receipt_targets: set[TypedRef],
     max_depth: int,
     distance: dict[TypedRef, int] | None = None,
 ) -> OutcomeAttributionRecord:
@@ -397,7 +408,14 @@ def _attribute_cost(
 
     walks = _walk_graph(roots, graph, max_depth=max_depth, distance=distance)
     candidate_paths: list[CandidatePath] = []
-    for candidate in candidates:
+    # Only a walked reference or a direct receipt can give a candidate a path.
+    # The sort below fixes the order, so the set's order does not matter.
+    reachable = {reference for reference, _ in walks} | receipt_targets
+    for candidate in (
+        candidate
+        for reference in reachable
+        for candidate in candidates_by_reference.get(reference, ())
+    ):
         relation_walk: _Walk | None
         if candidate.outcome_type == "barnowl.research-outcome":
             relation_walk = _exact_barnowl_receipt_walk(

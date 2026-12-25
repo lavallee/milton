@@ -13,6 +13,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   GPT-6.3 Astra, 6.1 Terra, 6 Luna, 5.6 Sol and 5.6 Luna. Notional totals rise
   wherever this usage was previously counted as unvalued.
 
+### Changed
+
+- **Faster fleet collection:** the fleet merge commits once per host instead of
+  once per link, and copies events without parsing them again. A snapshot parses
+  its store once instead of seven times. Outcome attribution looks up only the
+  outcomes a cost can reach. Snapshots and merge counts are unchanged.
+
 ### Fixed
 
 - **Temporary store copies left behind by killed processes:** `milton fleet

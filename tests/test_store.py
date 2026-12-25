@@ -15,7 +15,7 @@ from milton.activity import build_activity
 from milton.adapters import ContentPolicy, PiAdapter
 from milton.adapters.base import AdapterRecord, ReadStats, SourceRead
 from milton.crosswalk import CrosswalkRecord, ExternalIdentity, JoinMethod, JoinState
-from milton.errors import RecordConflictError
+from milton.errors import RecordConflictError, ValidationError
 from milton.ingest import Ingestor
 from milton.model import (
     CostPayload,
@@ -24,10 +24,12 @@ from milton.model import (
     OutcomeStatus,
     SessionPayload,
     SourceRef,
+    canonical_json,
     format_datetime,
 )
+from milton.pricing import PriceTable
 from milton.relations import RelationKind, RelationMethod, RelationRecord, TypedRef
-from milton.store import MiltonStore
+from milton.store import MiltonStore, events_since
 
 NOW = datetime(2026, 7, 17, 12, tzinfo=UTC)
 
@@ -387,3 +389,88 @@ def test_immutable_requires_read_only(tmp_path: Path) -> None:
     with pytest.raises(ValueError, match="read_only"):
         MiltonStore(tmp_path / "events.db", immutable=True)
     assert not (tmp_path / "events.db").exists()
+
+
+def test_append_events_from_matches_append_event(tmp_path: Path) -> None:
+    shared, clash, fresh = cost_event("shared"), cost_event("clash"), cost_event("fresh")
+    changed = replace(clash, recorded_at=clash.recorded_at + timedelta(minutes=1))
+    with MiltonStore(tmp_path / "source.db") as source:
+        source.append_events([shared, changed, fresh])
+        with MiltonStore(tmp_path / "target.db") as target:
+            target.append_events([shared, clash])
+            assert target.append_events_from(source) == (1, 1, 1)
+            # The existing record wins over a conflicting one.
+            assert target.get_event(clash.event_id) == clash
+            assert {event.event_id for event in target.events()} == {
+                shared.event_id,
+                clash.event_id,
+                fresh.event_id,
+            }
+
+
+def test_append_events_from_counts_a_native_identity_clash(tmp_path: Path) -> None:
+    event = cost_event("same-native-id")
+    with (
+        MiltonStore(tmp_path / "source.db") as source,
+        MiltonStore(tmp_path / "target.db") as target,
+    ):
+        source.append_event(event)
+        target.append_event(event)
+        target._connection.execute("UPDATE events SET event_id = 'other'")
+        target._connection.commit()
+        assert target.append_events_from(source) == (0, 0, 1)
+
+
+@pytest.mark.parametrize("old_side", ["source.db", "target.db"])
+def test_append_events_from_matches_an_older_document(tmp_path: Path, old_side: str) -> None:
+    event = cost_event()
+    raw = event.to_dict()
+    payload = raw["payload"]
+    assert isinstance(payload, dict)
+    for added_later in ("basis", "kind", "accounting_key"):
+        payload.pop(added_later, None)
+    old = canonical_json(raw)
+    assert old != canonical_json(event.to_dict())
+    for name in ("source.db", "target.db"):
+        with MiltonStore(tmp_path / name) as store:
+            store.append_event(event)
+            if name == old_side:
+                store._connection.execute("UPDATE events SET document_json = ?", (old,))
+                store._connection.commit()
+    with (
+        MiltonStore(tmp_path / "source.db") as source,
+        MiltonStore(tmp_path / "target.db") as target,
+    ):
+        assert target.append_events_from(source) == (0, 1, 0)
+
+
+def test_append_events_from_rejects_an_unreadable_collision(tmp_path: Path) -> None:
+    event = cost_event()
+    with (
+        MiltonStore(tmp_path / "source.db") as source,
+        MiltonStore(tmp_path / "target.db") as target,
+    ):
+        source.append_event(event)
+        target.append_event(event)
+        unreadable = canonical_json({**event.to_dict(), "schema_version": 2})
+        source._connection.execute("UPDATE events SET document_json = ?", (unreadable,))
+        source._connection.commit()
+        with pytest.raises(ValidationError):
+            target.append_events_from(source)
+
+
+def test_preloaded_events_match_the_store_window(tmp_path: Path) -> None:
+    # A whole second is shorter text than a fractional one, and text order puts
+    # it later. The in-memory window must agree with the SQL either way.
+    with MiltonStore(tmp_path / "events.db") as store:
+        for index, offset in enumerate((-1.0, 0.0, 0.5, 1.0)):
+            at = NOW + timedelta(seconds=offset)
+            store.append_event(replace(cost_event(f"cost-{index}"), occurred_at=at))
+        loaded = tuple(store.events())
+        for since in (None, format_datetime(NOW), format_datetime(NOW + timedelta(seconds=0.5))):
+            assert events_since(loaded, since) == tuple(store.events(since=since))
+            for prices in (None, PriceTable.builtin()):
+                assert (
+                    store.outcome_attribution(since=since, notional=prices, events=loaded).to_dict()
+                    == store.outcome_attribution(since=since, notional=prices).to_dict()
+                )
