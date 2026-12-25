@@ -22,6 +22,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Images counted as tool-output text:** `milton efficiency` measured a tool
+  result by its encoded size, so one image read counted as hundreds of thousands
+  of characters and marked the call oversized. Claude Code, Codex and Hermes tool
+  events now record `images` and `image_chars` beside `chars`, and efficiency
+  excludes image data from `output_chars` and `oversized_calls` and reports
+  `images`. Events already stored keep the old measure. In a store kept across
+  this upgrade, rescanning a changed source that holds stored image results fails
+  that source with a conflict; scan into a new store. `milton fleet collect`
+  already uses a new store when its Milton command changes.
 - **Temporary store copies left behind by killed processes:** `milton fleet
   collect` now reads its own stores in place instead of copying each one to the
   temporary directory. Other read-only opens still copy, and remove copies whose

@@ -113,6 +113,33 @@ def protected_json(
     return None, CoverageStatus.REDACTED, metadata
 
 
+def protected_tool_output(
+    value: object,
+    policy: ContentPolicy,
+) -> tuple[JsonValue, CoverageStatus, dict[str, JsonValue]]:
+    """``protected_json`` for a tool result, recording inline image size separately.
+
+    ``chars`` stays the size of the whole encoded result. Results that carry
+    images also get ``images`` and ``image_chars``, because a model is billed for
+    an image by its dimensions and not by the length of its base64. The keys are
+    absent otherwise, so events for text results do not change.
+    """
+
+    protected, status, metadata = protected_json(value, policy)
+    images = [block for block in value if _is_image(block)] if isinstance(value, list) else []
+    if images:
+        metadata["images"] = len(images)
+        metadata["image_chars"] = sum(
+            len(json.dumps(block, allow_nan=False, separators=(",", ":"))) for block in images
+        )
+    return protected, status, metadata
+
+
+def _is_image(block: object) -> bool:
+    # Claude Code writes "image" blocks, Codex "input_image".
+    return isinstance(block, dict) and block.get("type") in {"image", "input_image"}
+
+
 def project_from_cwd(cwd: object) -> str | None:
     if not isinstance(cwd, str) or not cwd.strip():
         return None
