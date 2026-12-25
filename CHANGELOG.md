@@ -30,6 +30,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Partial fleet stores left behind by killed collections:** the next collection
   removes `events.db.incoming*` before it scans rather than when it merges, and a
   failed merge removes its own.
+- **Compressed and archived Codex sessions were skipped:** Codex rewrites older
+  rollouts as `.jsonl.zst` and moves some to `~/.codex/archived_sessions`, and
+  Milton read neither, so a new store understated Codex usage and cost. It now
+  reads both, using Python 3.14's `compression.zstd` or the `zstd` command. If
+  neither is available, those sources are reported as failed. A rollout keeps its
+  original path as its source location, so compressing or archiving one that is
+  already stored adds nothing and conflicts with nothing. Forks also find a
+  compressed or archived parent.
 
 ## [0.2.3] — 2026-12-12
 
