@@ -44,7 +44,9 @@ The distribution name is `milton-ai`; the import package and CLI are both
    `uv.lock` and verify `milton --version` from the built wheel.
 4. Move the release notes out of `Unreleased` in `CHANGELOG.md` under a dated
    `X.Y.Z` heading.
-5. Update the version and status in `docs/index.html`.
+5. Update the version and status in `docs/index.html`, and the
+   `<span class="lf-ver">vX.Y.Z</span>` badge in the shared header of every page
+   under `docs/`.
 6. Commit a clean `chore(release): X.Y.Z`; the tag must point at a clean tree.
 7. Tag and push:
 

@@ -22,38 +22,25 @@
   <meta property="og:type" content="article">
 
   <!-- Twitter Card -->
-  <meta name="twitter:card" content="summary">
   <meta name="twitter:title" content="Milton vs. ccusage vs. Cloud LLM Observability vs. Raw JSONL Logs">
   <meta name="twitter:description" content="Answer-first comparison of local coding-agent cost &amp; exhaust tools: Milton, ccusage, Langfuse/Phoenix, and raw JSONL logs.">
 
-  <link rel="icon" type="image/svg+xml" href="lyra-forge-favicon.svg">
   <link rel="stylesheet" href="admiralty-oss.css">
   <style>
-    .adm-brand-mark { width: 24px; height: 24px; border-radius: 5px; flex-shrink: 0; }
-    .adm-nav-links a[aria-current="page"] { color: var(--white); text-decoration: underline; text-underline-offset: 0.3em; }
     .adm-copy-btn[data-copied="true"] { border-color: var(--stbd); color: var(--stbd); }
-    .adm-kicker {
-      font: 500 12px/1.3 var(--data); letter-spacing: 0.08em; text-transform: uppercase;
-      color: var(--accent); margin: 0 0 8px;
-    }
-    .adm-row-tag {
-      display: block; font: 500 11.5px/1.2 var(--data); text-transform: uppercase;
-      letter-spacing: 0.06em; color: var(--accent); margin-bottom: 4px;
-    }
+    .adm-row-tag { display: block; font: 400 14px/1.4 var(--text); color: var(--muted); margin-bottom: 2px; }
     .answer-box {
       background: var(--night);
       border: 1px solid var(--rule-d);
-      border-left: 3px solid var(--magenta-d);
+      max-width: calc(75ch + 44px);
       border-radius: var(--radius);
       padding: 20px 22px;
       margin-top: 24px;
       color: var(--white);
     }
     .answer-box h2 {
-      font: 500 12px/1.3 var(--data);
-      text-transform: uppercase;
-      letter-spacing: 0.08em;
-      color: var(--magenta-d);
+      font: 600 16px/1.3 var(--text);
+      color: var(--white);
       margin: 0 0 10px;
     }
     .answer-box p {
@@ -81,37 +68,46 @@
     .matrix-table tbody tr:first-child td:first-child { font-weight: 600; }
 
     .adm-panel-title { font: 500 12.5px/1.2 var(--data); color: var(--mist); }
-    .adm-footer-links { display: flex; flex-wrap: wrap; gap: 8px 16px; font-size: 13.5px; }
-    .adm-footer-links a { color: var(--mist); text-decoration: none; }
-    .adm-footer-links a:hover { color: var(--white); text-decoration: underline; }
-    .adm-footer-meta a { color: var(--mist); text-decoration: none; }
-    .adm-footer-meta a:hover { color: var(--white); text-decoration: underline; }
-  </style>
+    /* Reading text stays at 75ch; tables, figures and code use the full width. */
+  .adm-row p, .adm-row ul, .adm-list { max-width: 75ch; }
+  .adm-source { max-width: calc(75ch + 44px); }
+  .adm-hero h1 code { font-family: inherit; }
+</style>
+<!-- lf:head -->
+<link rel="icon" type="image/svg+xml" href="lf/favicon.svg">
+<meta property="og:image" content="https://lavallee.github.io/milton/lf/card.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:image" content="https://lavallee.github.io/milton/lf/card.png">
+<link rel="stylesheet" href="lf/lyra-shell.css">
+<script src="lf/lyra-shell.js"></script>
+<!-- /lf:head -->
 </head>
 <body>
+<!-- lf:header -->
+<header class="lf-bar">
+  <div class="lf-wrap">
+   <nav class="lf-nav" aria-label="Primary">
+    <div class="lf-id"><a class="lf-brand" href="index.html"><img src="lf/mark.svg" alt="" width="25" height="34"><span class="lf-name">milton</span></a> <span class="lf-ver">v0.2.3</span></div>
+    <div class="lf-links">
+      <a href="index.html#quickstart">Quickstart</a>
+      <a href="analyzer.html">Demo</a>
+      <a href="index.html#architecture">Guide</a>
+      <a href="vs-ccusage.html" aria-current="page">Compare</a>
+      <a href="https://github.com/lavallee/milton">GitHub</a>
+    </div>
+    <button type="button" class="lf-theme" aria-label="Switch between light and dark">Dark</button>
+   </nav>
+  </div>
+</header>
+<!-- /lf:header -->
 
 <div class="adm-hero-band" id="top">
   <div class="adm-wrap">
-    <header class="adm-nav">
-      <a class="adm-brand" href="index.html">
-        <img class="adm-brand-mark" src="lyra-forge-favicon.svg" alt="" width="24" height="24" aria-hidden="true">
-        <span class="adm-brand-name">milton</span>
-        <span class="adm-ver">v0.2.3</span>
-      </a>
-      <nav class="adm-nav-links" aria-label="Site navigation">
-        <a href="index.html">Overview</a>
-        <a href="analyzer.html">Analyzer</a>
-        <a href="vs-ccusage.html" aria-current="page">vs. ccusage</a>
-        <a href="https://github.com/lavallee/milton" rel="noopener">GitHub</a>
-        <a href="https://pypi.org/project/milton-ai/" rel="noopener">PyPI</a>
-        <a href="https://raw.githubusercontent.com/lavallee/milton/main/llms.txt" rel="noopener">llms.txt</a>
-        <button type="button" class="adm-theme-btn" id="theme-toggle" aria-label="Toggle Day and Night Watch theme">Night Watch</button>
-      </nav>
-    </header>
 
     <section class="adm-hero" aria-label="Answer-first comparison summary">
-      <p class="adm-eyebrow">Technical Comparison · Updated for Milton v0.2.3</p>
-      <h1>Milton vs. <code>ccusage</code> vs. Cloud LLM Observability vs. Raw JSONL Logs</h1>
+      <h1>Milton vs. <code>ccusage</code>, Langfuse, Phoenix and raw JSONL logs</h1>
       <p class="adm-lede">
         Four ways engineers inspect coding-agent spend and behavior — and an honest accounting of where each tool wins,
         where it abstains, and when you should pick something simpler than Milton.
@@ -137,7 +133,6 @@
   <!-- Full Capability Matrix -->
   <section class="adm-section" id="matrix" aria-labelledby="matrix-heading">
     <div class="adm-wrap">
-      <p class="adm-kicker">Side-by-side specification</p>
       <h2 id="matrix-heading">Architectural &amp; accounting comparison</h2>
       <p class="adm-section-lead">
         Every row below reflects shipped behavior and explicit design boundaries rather than marketing labels.
@@ -227,7 +222,6 @@
   <!-- Honest Trade-Offs (Admiralty Ruled Rows) -->
   <section class="adm-section" id="tradeoffs" aria-labelledby="tradeoffs-heading">
     <div class="adm-wrap">
-      <p class="adm-kicker">Where each tool wins</p>
       <h2 id="tradeoffs-heading">Pick the narrowest tool that answers your question</h2>
 
       <ul class="adm-rows">
@@ -279,7 +273,6 @@
   <!-- Try It Without Installing -->
   <section class="adm-section" id="try" aria-labelledby="try-heading">
     <div class="adm-wrap">
-      <p class="adm-kicker">Verify it yourself</p>
       <h2 id="try-heading">Inspect a real trace in 10 seconds — browser or CLI</h2>
       <p class="adm-section-lead">
         Test Milton's conservative accounting right now in your browser (zero upload) or run the CLI offline against bundled synthetic multi-agent fixtures.
@@ -306,44 +299,6 @@ uvx --from milton-ai milton efficiency --sample</code></pre>
   </section>
 </main>
 
-<footer class="adm-footer">
-  <div class="adm-wrap">
-    <div class="adm-footer-top">
-      <a class="adm-footer-brand" href="https://lyra-forge.com" rel="noopener">
-        <img class="adm-brand-mark" src="lyra-forge-favicon.svg" alt="" width="24" height="24" aria-hidden="true">
-        <span>Lyra Forge OSS</span>
-      </a>
-      <nav class="adm-footer-links" aria-label="Milton documentation links">
-        <a href="index.html">Overview</a>
-        <a href="analyzer.html">Browser Analyzer</a>
-        <a href="vs-ccusage.html">vs. ccusage</a>
-        <a href="https://github.com/lavallee/milton" rel="noopener">GitHub</a>
-        <a href="https://pypi.org/project/milton-ai/" rel="noopener">PyPI (milton-ai)</a>
-        <a href="https://raw.githubusercontent.com/lavallee/milton/main/llms.txt" rel="noopener">llms.txt</a>
-        <a href="https://github.com/lavallee/milton/blob/main/docs/accounting.md" rel="noopener">Accounting</a>
-        <a href="https://github.com/lavallee/milton/blob/main/docs/landscape.md" rel="noopener">Landscape</a>
-      </nav>
-    </div>
-
-    <ul class="adm-siblings" aria-label="Lyra Forge Tier 1 OSS tools">
-      <li><a href="https://lavallee.github.io/somm/">somm</a></li>
-      <li><a href="https://lavallee.github.io/milton/" aria-current="page">milton</a></li>
-      <li><a href="https://lavallee.github.io/vizier/">vizier</a></li>
-      <li><a href="https://lavallee.github.io/artoo/">artoo</a></li>
-      <li><a href="https://lavallee.github.io/daymark/">daymark</a></li>
-      <li><a href="https://lavallee.github.io/spindle/">spindle</a></li>
-      <li><a href="https://lavallee.github.io/toucan/">toucan</a></li>
-      <li><a href="https://lavallee.github.io/flip/">flip</a></li>
-      <li><a href="https://lavallee.github.io/yoinker/">yoinker</a></li>
-      <li><a href="https://lavallee.github.io/leyline/">leyline</a></li>
-    </ul>
-
-    <div class="adm-footer-meta">
-      <span><a href="https://lyra-forge.com" rel="noopener">lyra-forge.com</a> · <a href="https://lavallee.github.io" rel="noopener">lavallee.github.io</a> · <a href="https://github.com/lavallee/milton" rel="noopener">GitHub</a> · <a href="https://raw.githubusercontent.com/lavallee/milton/main/llms.txt" rel="noopener">llms.txt</a></span>
-      <span>Milton v0.2.3 · Python 3.12+ · Zero runtime deps · Zero CDN · MIT</span>
-    </div>
-  </div>
-</footer>
 
 <script>
   (function () {
@@ -385,29 +340,25 @@ uvx --from milton-ai milton efficiency --sample</code></pre>
       });
     });
 
-    // Day / Night Watch toggle
-    var themeBtn = document.getElementById('theme-toggle');
-    var root = document.documentElement;
-    function updateThemeLabel() {
-      if (!themeBtn) return;
-      themeBtn.textContent = root.getAttribute('data-theme') === 'dark' ? 'Day Watch' : 'Night Watch';
-    }
-    try {
-      if (window.localStorage.getItem('adm-theme') === 'dark') {
-        root.setAttribute('data-theme', 'dark');
-      }
-    } catch (_) {}
-    updateThemeLabel();
-    if (themeBtn) {
-      themeBtn.addEventListener('click', function () {
-        var next = root.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
-        if (next === 'dark') root.setAttribute('data-theme', 'dark');
-        else root.removeAttribute('data-theme');
-        try { window.localStorage.setItem('adm-theme', next); } catch (_) {}
-        updateThemeLabel();
-      });
-    }
   })();
 </script>
+<!-- lf:footer -->
+<footer class="lf-foot">
+ <div class="lf-wrap">
+  <div class="lf-foot-top">
+   <a class="lf-brand lf-id" href="https://lyra-forge.com/open-source/"><img src="lf/mark.svg" alt="" width="25" height="34"><span class="lf-name">Lyra Forge open source</span></a>
+   <div class="lf-project"><a href="https://github.com/lavallee/milton">Source</a><a href="https://pypi.org/project/milton-ai/">PyPI</a><a href="https://github.com/lavallee/milton/blob/main/CHANGELOG.md">Changelog</a><a href="https://raw.githubusercontent.com/lavallee/milton/main/llms.txt">llms.txt</a><a href="https://github.com/lavallee/milton/blob/main/LICENSE">MIT license</a></div>
+  </div>
+  <nav class="lf-family" aria-label="Lyra Forge open-source tools">
+   <div><h2>Collaborate</h2><ul><li><a href="https://lavallee.github.io/toucan/">toucan</a></li><li><a href="https://lavallee.github.io/leyline/">leyline</a></li><li><a href="https://lavallee.github.io/artoo/">artoo</a></li><li><a href="https://lavallee.github.io/vizier/">vizier</a></li><li><a href="https://lavallee.github.io/des/">des</a></li></ul></div>
+   <div><h2>Research &amp; data</h2><ul><li><a href="https://lavallee.github.io/flip/">flip</a></li><li><a href="https://lavallee.github.io/flip-genealogy/">flip-genealogy</a></li><li><a href="https://kickstand.fyi/">kickstand</a></li></ul></div>
+   <div><h2>Work &amp; knowledge</h2><ul><li><a href="https://lavallee.github.io/daymark/">daymark</a></li><li><a href="https://lavallee.github.io/eno/">eno</a></li></ul></div>
+   <div><h2>Agent skills</h2><ul><li><a href="https://lavallee.github.io/spindle/">spindle</a></li><li><a href="https://lavallee.github.io/yoinker/">yoinker</a></li></ul></div>
+   <div><h2>Infrastructure</h2><ul><li><a href="https://lavallee.github.io/somm/">somm</a></li><li><a href="https://lavallee.github.io/gipper/">gipper</a></li><li><a href="https://lavallee.github.io/milton/" aria-current="page">milton</a></li><li><a href="https://lavallee.github.io/chip/">chip</a></li></ul></div>
+  </nav>
+  <div class="lf-foot-meta"><span>milton is made by <a href="https://lavallee.github.io/">Marc Lavallee</a> at <a href="https://lyra-forge.com/">Lyra Forge</a>.</span><a href="https://github.com/lyra-forge/marketplace">Plugins for Claude Code and Codex</a></div>
+ </div>
+</footer>
+<!-- /lf:footer -->
 </body>
 </html>
