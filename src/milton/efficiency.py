@@ -58,14 +58,23 @@ def _ratio(numerator: int, denominator: int) -> float | None:
 
 
 def _tool_output_chars(event: NormalizedEvent, payload: ToolCallPayload) -> int | None:
+    """Size of a tool result without its inline images."""
+
     meta = event.attributes.get("output_metadata")
     if isinstance(meta, dict):
         chars = meta.get("chars")
         if isinstance(chars, int) and chars >= 0:
-            return chars
+            image_chars = meta.get("image_chars")
+            return max(0, chars - image_chars) if isinstance(image_chars, int) else chars
     if isinstance(payload.output, str):
         return len(payload.output)
     return None
+
+
+def _tool_images(event: NormalizedEvent) -> int:
+    meta = event.attributes.get("output_metadata")
+    images = meta.get("images") if isinstance(meta, dict) else None
+    return images if isinstance(images, int) else 0
 
 
 @dataclass(frozen=True, slots=True)
@@ -86,6 +95,7 @@ class EfficiencyBucket:
     tool_failure_rate: float | None
     tool_output_chars: int
     oversized_tool_calls: int
+    tool_images: int
 
     def to_dict(self) -> dict[str, JsonValue]:
         return {
@@ -108,6 +118,7 @@ class EfficiencyBucket:
                 "failure_rate": self.tool_failure_rate,
                 "output_chars": self.tool_output_chars,
                 "oversized_calls": self.oversized_tool_calls,
+                "images": self.tool_images,
             },
         }
 
@@ -156,6 +167,7 @@ class ToolEfficiencyRow:
     output_chars: int
     max_output_chars: int
     oversized_calls: int
+    images: int
 
     def to_dict(self) -> dict[str, JsonValue]:
         return {
@@ -167,6 +179,7 @@ class ToolEfficiencyRow:
             "output_chars": self.output_chars,
             "max_output_chars": self.max_output_chars,
             "oversized_calls": self.oversized_calls,
+            "images": self.images,
         }
 
 
@@ -276,6 +289,7 @@ class EfficiencyProjection:
                     f"  {trow.adapter:12s} {trow.tool_name:24s} calls={trow.calls:6d} "
                     f"fail={trow.failures:4d} ({fr:>5s}) "
                     f"oversized={trow.oversized_calls:4d} chars={trow.output_chars:12,d}"
+                    + (f" images={trow.images:,d}" if trow.images else "")
                 )
         return "\n".join(lines)
 
@@ -294,6 +308,7 @@ class _Accumulator:
     tool_failures: int = 0
     tool_output_chars: int = 0
     oversized_tool_calls: int = 0
+    tool_images: int = 0
 
     def add_cost(
         self,
@@ -321,10 +336,12 @@ class _Accumulator:
         *,
         failed: bool,
         output_chars: int | None,
+        images: int,
         oversized_threshold: int,
         session_id: str | None,
     ) -> None:
         self.tool_calls += 1
+        self.tool_images += images
         if failed:
             self.tool_failures += 1
         if output_chars is not None:
@@ -353,6 +370,7 @@ class _Accumulator:
             tool_failure_rate=_ratio(self.tool_failures, self.tool_calls),
             tool_output_chars=self.tool_output_chars,
             oversized_tool_calls=self.oversized_tool_calls,
+            tool_images=self.tool_images,
         )
 
 
@@ -363,6 +381,7 @@ class _ToolAccumulator:
     output_chars: int = 0
     max_output_chars: int = 0
     oversized_calls: int = 0
+    images: int = 0
 
 
 def build_efficiency(
@@ -402,15 +421,18 @@ def build_efficiency(
             ev_adapter = event.source.adapter
             failed = event.payload.status is CallStatus.FAILED
             out_chars = _tool_output_chars(event, event.payload)
+            images = _tool_images(event)
             overall.add_tool(
                 failed=failed,
                 output_chars=out_chars,
+                images=images,
                 oversized_threshold=oversized_tool_chars,
                 session_id=event.session_id,
             )
             by_adapter.setdefault(ev_adapter, _Accumulator()).add_tool(
                 failed=failed,
                 output_chars=out_chars,
+                images=images,
                 oversized_threshold=oversized_tool_chars,
                 session_id=event.session_id,
             )
@@ -419,12 +441,14 @@ def build_efficiency(
                 by_session.setdefault(event.session_id, _Accumulator()).add_tool(
                     failed=failed,
                     output_chars=out_chars,
+                    images=images,
                     oversized_threshold=oversized_tool_chars,
                     session_id=event.session_id,
                 )
             tname = (event.payload.tool_name or "unknown").strip() or "unknown"
             tacc = by_tool.setdefault((ev_adapter, tname), _ToolAccumulator())
             tacc.calls += 1
+            tacc.images += images
             if failed:
                 tacc.failures += 1
             if out_chars is not None:
@@ -520,6 +544,7 @@ def build_efficiency(
                     output_chars=acc.output_chars,
                     max_output_chars=acc.max_output_chars,
                     oversized_calls=acc.oversized_calls,
+                    images=acc.images,
                 )
                 for k, acc in by_tool.items()
             ),

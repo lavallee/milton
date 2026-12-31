@@ -15,6 +15,7 @@ from milton.adapters.base import (
     SourceRead,
     project_from_cwd,
     protected_json,
+    protected_tool_output,
     string_or_none,
     text_turn,
 )
@@ -454,7 +455,9 @@ def _tool_event(
     source_line: int,
 ) -> NormalizedEvent:
     protected_input, input_status, input_meta = protected_json(tool_input, content_policy)
-    protected_output, output_status, output_meta = protected_json(tool_output, content_policy)
+    protected_output, output_status, output_meta = protected_tool_output(
+        tool_output, content_policy
+    )
     payload = ToolCallPayload(
         tool_name=tool_name,
         status=status,

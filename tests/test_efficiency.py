@@ -8,6 +8,7 @@ from pathlib import Path
 
 import pytest
 
+from milton.adapters.base import ContentPolicy, protected_json, protected_tool_output
 from milton.cli import main
 from milton.efficiency import build_efficiency
 from milton.model import (
@@ -259,6 +260,51 @@ def test_build_efficiency_provider_conventions_and_dedup() -> None:
     assert proj.top_tools[0].tool_name == "exec"
     assert proj.top_tools[0].max_output_chars == 15000
     assert proj.top_tools[0].oversized_calls == 1
+
+
+def test_tool_images_do_not_count_as_output_text() -> None:
+    text = {"type": "text", "text": "x" * 50}
+    image = {"type": "image", "source": {"type": "base64", "data": "A" * 40_000}}
+    codex_image = {"type": "input_image", "image_url": "data:image/png;base64," + "A" * 40_000}
+
+    def tool(name: str, output: object) -> NormalizedEvent:
+        _, _, meta = protected_tool_output(output, ContentPolicy.METADATA)
+        return _ev(
+            f"evt_{name}",
+            1,
+            "claude-code",
+            f"tool:{name}",
+            ToolCallPayload(
+                tool_name=name, status=CallStatus.SUCCEEDED, input=None, output=None, error=None
+            ),
+            session_id="evt_s",
+            attributes={"output_metadata": meta},
+        )
+
+    proj = build_efficiency(
+        [
+            tool("Read", [text, image, codex_image]),
+            tool("Bash", "y" * 20_000),
+        ]
+    )
+    rows = {row.tool_name: row for row in proj.top_tools}
+    assert rows["Read"].images == 2
+    assert rows["Read"].oversized_calls == 0
+    assert 50 <= rows["Read"].output_chars < 200
+    assert rows["Bash"].images == 0
+    assert rows["Bash"].oversized_calls == 1
+    assert proj.overall.tool_images == 2
+    assert proj.overall.oversized_tool_calls == 1
+    assert "images=2" in proj.to_text()
+
+
+@pytest.mark.parametrize(
+    "value", ["plain", None, [{"type": "text", "text": "a"}], {"type": "image"}]
+)
+def test_text_tool_output_metadata_is_unchanged(value: object) -> None:
+    assert protected_tool_output(value, ContentPolicy.METADATA) == protected_json(
+        value, ContentPolicy.METADATA
+    )
 
 
 def test_efficiency_cli_json_and_text(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
