@@ -290,7 +290,8 @@ def source_fingerprint(path: Path) -> str:
 
 
 def _file_predates(path: Path, since: datetime) -> bool:
-    if path.suffix.lower() not in {".jsonl", ".ndjson"}:
+    # Codex keeps a rollout's modification time when it compresses the file.
+    if not path.name.lower().endswith((".jsonl", ".ndjson", ".jsonl.zst")):
         return False
     try:
         return path.stat().st_mtime < since.timestamp()

@@ -1,12 +1,21 @@
-"""Adapter for Codex rollout JSONL under ``~/.codex/sessions``."""
+"""Adapter for Codex rollout JSONL under ``~/.codex``.
+
+Codex later compresses a rollout in place (``.jsonl.zst``) or moves it to
+``archived_sessions``. The content is unchanged, so all forms are one source.
+"""
 
 from __future__ import annotations
 
 import json
+import re
+import shutil
+import subprocess
+import sys
 from collections.abc import Iterator, Sequence
+from contextlib import contextmanager
 from datetime import datetime
 from pathlib import Path
-from typing import Any
+from typing import IO, Any
 
 from milton.adapters.base import (
     AdapterRecord,
@@ -34,6 +43,9 @@ from milton.model import (
     parse_datetime,
 )
 
+_ROLLOUT_PATTERNS = ("rollout-*.jsonl", "rollout-*.jsonl.zst")
+_ROLLOUT_DATE = re.compile(r"rollout-(\d{4})-(\d{2})-(\d{2})T")
+
 
 class CodexAdapter:
     name = "codex"
@@ -44,18 +56,21 @@ class CodexAdapter:
         ] = {}
 
     def default_roots(self) -> tuple[Path, ...]:
-        return (Path.home() / ".codex" / "sessions",)
+        codex_home = Path.home() / ".codex"
+        return (codex_home / "sessions", codex_home / "archived_sessions")
 
     def discover(self, roots: Sequence[Path]) -> Iterator[Path]:
-        seen: set[Path] = set()
-        for root in roots:
-            expanded = root.expanduser()
-            candidates = [expanded] if expanded.is_file() else expanded.rglob("rollout-*.jsonl")
-            for candidate in candidates:
-                resolved = candidate.resolve()
-                if resolved not in seen and candidate.is_file():
-                    seen.add(resolved)
-                    yield candidate
+        # Codex can compress or archive a rollout while we look. Keep one file per
+        # rollout, preferring the uncompressed one.
+        found: dict[Path, Path] = {}
+        for pattern in _ROLLOUT_PATTERNS:
+            for root in roots:
+                expanded = root.expanduser()
+                candidates = [expanded] if expanded.is_file() else expanded.rglob(pattern)
+                for candidate in candidates:
+                    if candidate.is_file():
+                        found.setdefault(_original_path(candidate.resolve()), candidate)
+        yield from found.values()
 
     def read(
         self,
@@ -67,6 +82,7 @@ class CodexAdapter:
     ) -> SourceRead:
         del until  # The ingest boundary filters records after adapter normalization.
         stats = ReadStats()
+        location = _original_path(source)
 
         def records() -> Iterator[AdapterRecord]:
             session_native_id: str | None = None
@@ -78,12 +94,12 @@ class CodexAdapter:
             pending_tools: dict[str, tuple[datetime, str | None, object, int]] = {}
 
             try:
-                handle = source.open(encoding="utf-8")
+                source.open("rb").close()
             except OSError as error:
                 stats.warn("source-unreadable", str(error), source)
                 return
 
-            with handle:
+            with _open_rollout(source) as handle:
                 for line_number, line in enumerate(handle, 1):
                     if not line.strip():
                         continue
@@ -135,7 +151,7 @@ class CodexAdapter:
                             harness="codex",
                         )
                         event = NormalizedEvent.create(
-                            source=SourceRef(self.name, session_native_id, str(source)),
+                            source=SourceRef(self.name, session_native_id, str(location)),
                             occurred_at=timestamp,
                             recorded_at=timestamp,
                             payload=session_payload,
@@ -214,7 +230,7 @@ class CodexAdapter:
                         if text:
                             turn_payload, turn_coverage = text_turn(role, text, content_policy)
                             turn = NormalizedEvent.create(
-                                source=SourceRef(self.name, f"message:{native}", str(source)),
+                                source=SourceRef(self.name, f"message:{native}", str(location)),
                                 occurred_at=timestamp,
                                 recorded_at=timestamp,
                                 payload=turn_payload,
@@ -226,7 +242,7 @@ class CodexAdapter:
                             yield turn
                         if role == "assistant":
                             model_call = NormalizedEvent.create(
-                                source=SourceRef(self.name, f"model:{native}", str(source)),
+                                source=SourceRef(self.name, f"model:{native}", str(location)),
                                 occurred_at=timestamp,
                                 recorded_at=timestamp,
                                 payload=ModelCallPayload(
@@ -271,7 +287,7 @@ class CodexAdapter:
                         if call_id and pending:
                             started_at, tool_name, tool_input, start_line = pending
                             event = _tool_event(
-                                source,
+                                location,
                                 session_event_id,
                                 session_native_id,
                                 call_id,
@@ -315,7 +331,7 @@ class CodexAdapter:
                                 source=SourceRef(
                                     self.name,
                                     f"usage:{session_native_id}:{line_number}",
-                                    str(source),
+                                    str(location),
                                 ),
                                 occurred_at=timestamp,
                                 recorded_at=timestamp,
@@ -332,7 +348,7 @@ class CodexAdapter:
                         turn_id = string_or_none(payload.get("turn_id")) or str(line_number)
                         outcome = NormalizedEvent.create(
                             source=SourceRef(
-                                self.name, f"task:{session_native_id}:{turn_id}", str(source)
+                                self.name, f"task:{session_native_id}:{turn_id}", str(location)
                             ),
                             occurred_at=timestamp,
                             recorded_at=timestamp,
@@ -365,14 +381,23 @@ class CodexAdapter:
         before: datetime,
     ) -> frozenset[str] | None:
         sessions_root = next(
-            (ancestor for ancestor in source.parents if ancestor.name == "sessions"),
+            (
+                ancestor
+                for ancestor in _original_path(source).parents
+                if ancestor.name == "sessions"
+            ),
             source.parent,
         )
         cache_key = (sessions_root, parent_id)
         cached = self._parent_turn_cache.get(cache_key)
         if cache_key not in self._parent_turn_cache:
             parent_source = next(
-                sessions_root.rglob(f"rollout-*{parent_id}.jsonl"),
+                (
+                    path
+                    for root in (sessions_root, sessions_root.parent / "archived_sessions")
+                    for suffix in (".jsonl", ".jsonl.zst")
+                    for path in root.rglob(f"rollout-*{parent_id}{suffix}")
+                ),
                 None,
             )
             if parent_source is None or parent_source == source:
@@ -380,7 +405,7 @@ class CodexAdapter:
             else:
                 turns: list[tuple[datetime, str]] = []
                 try:
-                    with parent_source.open(encoding="utf-8") as handle:
+                    with _open_rollout(parent_source) as handle:
                         for line in handle:
                             if not line.strip():
                                 continue
@@ -408,6 +433,61 @@ class CodexAdapter:
         if cached is None:
             return None
         return frozenset(turn_id for occurred_at, turn_id in cached if occurred_at <= before)
+
+
+def _original_path(source: Path) -> Path:
+    """Return the path Codex first wrote this rollout to.
+
+    Stored events are immutable and include their source location, so a rollout
+    must keep one location after Codex compresses or archives it.
+    """
+
+    if source.name.endswith(".jsonl.zst"):
+        source = source.with_suffix("")
+    date = _ROLLOUT_DATE.match(source.name)
+    if source.parent.name == "archived_sessions" and date:
+        return source.parent.parent.joinpath("sessions", *date.groups(), source.name)
+    return source
+
+
+@contextmanager
+def _open_rollout(source: Path) -> Iterator[IO[str]]:
+    """Open a rollout as text, decompressing ``.zst`` without a Python dependency.
+
+    A failed decompression raises ``OSError``, so ingestion marks the source
+    failed and retries it on the next scan.
+    """
+
+    if source.suffix != ".zst":
+        with source.open(encoding="utf-8") as handle:
+            yield handle
+        return
+    if sys.version_info >= (3, 14):
+        from compression import zstd
+
+        try:
+            with zstd.open(source, "rt", encoding="utf-8") as handle:
+                yield handle
+        except (zstd.ZstdError, EOFError) as error:
+            raise OSError(f"could not decompress {source.name}: {error}") from error
+        return
+    command = shutil.which("zstd")
+    if command is None:
+        raise OSError("reading .zst rollouts needs Python 3.14+ or the zstd command")
+    with subprocess.Popen(
+        [command, "-dcq", "--", str(source)],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL,
+        encoding="utf-8",
+    ) as process:
+        assert process.stdout is not None
+        try:
+            yield process.stdout
+        except BaseException:
+            process.kill()
+            raise
+        if process.wait() != 0:
+            raise OSError(f"zstd could not decompress {source.name}")
 
 
 def _content_text(value: object) -> str:
@@ -441,7 +521,7 @@ def _safe_git(value: object) -> dict[str, Any] | None:
 
 
 def _tool_event(
-    source: Path,
+    location: Path,
     session_event_id: str,
     session_native_id: str,
     call_id: str,
@@ -468,7 +548,7 @@ def _tool_event(
         output=output_status,
     )
     return NormalizedEvent.create(
-        source=SourceRef("codex", f"tool:{session_native_id}:{call_id}", str(source)),
+        source=SourceRef("codex", f"tool:{session_native_id}:{call_id}", str(location)),
         occurred_at=timestamp,
         recorded_at=timestamp,
         payload=payload,

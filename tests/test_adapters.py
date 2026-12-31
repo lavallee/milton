@@ -1,5 +1,11 @@
 import json
+import os
+import shutil
+import subprocess
+from datetime import UTC, datetime
 from pathlib import Path
+
+import pytest
 
 from milton.adapters import ClaudeCodeAdapter, CodexAdapter, ContentPolicy, built_in_adapters
 from milton.crosswalk import CrosswalkRecord
@@ -166,6 +172,120 @@ def test_codex_fork_keeps_child_identity_and_links_embedded_parent(tmp_path: Pat
         "message:child-message",
         "model:child-message",
     ]
+
+
+ROLLOUT = "rollout-2026-07-17T10-00-00-session-1.jsonl"
+needs_zstd = pytest.mark.skipif(shutil.which("zstd") is None, reason="needs the zstd command")
+
+
+def _codex_home(tmp_path: Path) -> tuple[Path, Path, Path]:
+    sessions, archived = tmp_path / "sessions", tmp_path / "archived_sessions"
+    day = sessions / "2026" / "07" / "17"
+    day.mkdir(parents=True)
+    archived.mkdir()
+    source = day / ROLLOUT
+    shutil.copy(FIXTURES / "codex" / ROLLOUT, source)
+    return sessions, archived, source
+
+
+def _compress(source: Path) -> Path:
+    subprocess.run(["zstd", "-q", "--rm", str(source)], check=True)
+    return source.with_name(f"{source.name}.zst")
+
+
+@needs_zstd
+def test_codex_rescan_after_compression_and_archiving_only_replays(tmp_path: Path) -> None:
+    sessions, archived, source = _codex_home(tmp_path)
+    roots = {"codex": [sessions, archived]}
+    with MiltonStore(tmp_path / "events.db") as store:
+        ingestor = Ingestor(store)
+        first = ingestor.run([CodexAdapter()], roots=roots).adapters[0]
+        assert first.events_inserted > 0
+
+        compressed = _compress(source)
+        second = ingestor.run([CodexAdapter()], roots=roots).adapters[0]
+        shutil.move(compressed, archived / compressed.name)
+        third = ingestor.run([CodexAdapter()], roots=roots).adapters[0]
+
+    for rescan in (second, third):
+        assert (rescan.sources_read, rescan.sources_failed) == (1, 0)
+        assert rescan.events_inserted == 0
+        assert rescan.replayed == first.events_inserted + first.crosswalks_inserted
+
+
+@needs_zstd
+def test_codex_discovers_one_file_per_rollout(tmp_path: Path) -> None:
+    sessions, archived, source = _codex_home(tmp_path)
+    shutil.copy(source, archived / ROLLOUT)
+    _compress(archived / ROLLOUT)
+    assert list(CodexAdapter().discover([archived, sessions])) == [source]
+
+
+@needs_zstd
+def test_codex_compressed_rollout_outside_the_window_is_not_read(tmp_path: Path) -> None:
+    sessions, _, source = _codex_home(tmp_path)
+    compressed = _compress(source)
+    os.utime(compressed, (0, 0))
+    with MiltonStore(tmp_path / "events.db") as store:
+        summary = Ingestor(store).run(
+            [CodexAdapter()], roots={"codex": [sessions]}, since=datetime(2026, 7, 1, tzinfo=UTC)
+        )
+    assert summary.adapters[0].sources_outside_window == 1
+
+
+@needs_zstd
+def test_codex_truncated_compressed_rollout_fails_and_is_retried(tmp_path: Path) -> None:
+    sessions, _, source = _codex_home(tmp_path)
+    compressed = _compress(source)
+    content = compressed.read_bytes()
+    compressed.write_bytes(content[: len(content) // 2])
+    with MiltonStore(tmp_path / "events.db") as store:
+        for _ in range(2):
+            summary = Ingestor(store).run([CodexAdapter()], roots={"codex": [sessions]})
+            assert summary.adapters[0].sources_failed == 1
+
+
+@needs_zstd
+@pytest.mark.parametrize("archive", [False, True])
+def test_codex_fork_finds_a_compressed_parent(tmp_path: Path, archive: bool) -> None:
+    day = tmp_path / "sessions" / "2026" / "07" / "17"
+    day.mkdir(parents=True)
+
+    def row(time: str, kind: str, **payload: object) -> str:
+        return json.dumps({"timestamp": f"2026-07-17T{time}Z", "type": kind, "payload": payload})
+
+    parent = day / "rollout-2026-07-17T09-00-00-parent.jsonl"
+    parent.write_text(
+        row("09:00:00", "session_meta", id="parent")
+        + "\n"
+        + row("09:15:00", "event_msg", type="task_started", turn_id="parent-turn")
+        + "\n"
+    )
+    compressed = _compress(parent)
+    if archive:
+        (tmp_path / "archived_sessions").mkdir()
+        shutil.move(compressed, tmp_path / "archived_sessions" / compressed.name)
+
+    child = day / "rollout-2026-07-17T10-00-00-child.jsonl"
+    text = [{"type": "output_text", "text": "hi"}]
+    child.write_text(
+        "\n".join(
+            [
+                row("10:00:00", "session_meta", id="child", parent_thread_id="parent"),
+                row("10:00:00", "event_msg", type="task_started", turn_id="parent-turn"),
+                row(
+                    "10:00:00", "response_item", type="message", id="old", role="user", content=text
+                ),
+                row("10:00:01", "event_msg", type="task_started", turn_id="child-turn"),
+                row(
+                    "10:01:00", "response_item", type="message", id="new", role="user", content=text
+                ),
+            ]
+        )
+        + "\n"
+    )
+    events = [r for r in CodexAdapter().read(child).records if isinstance(r, NormalizedEvent)]
+    assert [event.source.native_id for event in events] == ["child", "message:new"]
 
 
 def test_claude_adapter_deduplicates_streamed_message_usage() -> None:

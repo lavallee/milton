@@ -17,7 +17,7 @@ private ledger unless the operator supplies an explicit source path.
 | `barnowl-research-outcome` | none; explicit `--source` required | metadata-only `barnowl.research-outcome/v1` outcomes, their exact attempt/correlation/domain coordinates, and receipt-owned Somm call relations |
 | `claude-code` | `~/.claude/projects/**/*.jsonl` | sessions and subagents, turns, streamed model usage, paired tools |
 | `chip` | `candidate-receipts*.jsonl` (override with `MILTON_CHIP_RECEIPTS`) | bounded candidate custody outcomes plus exact finding-revision origin and receipt verification relations |
-| `codex` | `~/.codex/sessions/**/rollout-*.jsonl` | sessions, turns, tools, token usage, task completion |
+| `codex` | `rollout-*.jsonl` and `rollout-*.jsonl.zst` under `~/.codex/sessions` and `~/.codex/archived_sessions` (`.zst` needs Python 3.14+ or the `zstd` command) | sessions, turns, tools, token usage, task completion |
 | `fab` | `~/.local/share/fab/jobs/*/receipts/*.json`, with legacy ledger/stdout fallback | source custody, job/attempt outcomes, rollups, verifier/artifact receipts, and exact native coordinates |
 | `george` | `$GEORGE_CENTRAL_DIR/.george/inbox` or a sibling `Central` checkout | work lifecycle outcomes, gate mint/consult/decision/disposition evidence, and George entry → Fab/Git/session joins |
 | `git` | `$MILTON_PROJECTS_ROOT`, `$GEORGE_PROJECTS_ROOT`, or the detected projects root | commits across all refs, parents, repository identity |
