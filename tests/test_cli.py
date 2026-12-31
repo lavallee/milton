@@ -750,6 +750,8 @@ def test_scan_ingests_and_reports_in_one_machine_readable_command(
                 f"codex={fixture}",
                 "--store",
                 str(store_path),
+                "--since",
+                "all",
                 "--format",
                 "json",
             ]
@@ -760,6 +762,41 @@ def test_scan_ingests_and_reports_in_one_machine_readable_command(
     assert output["ingestion"]["adapters"][0]["adapter"] == "codex"
     assert output["report"]["event_count"] == 7
     assert output["report"]["source_coverage"]["codex"]["status"] == "ok"
+
+
+def test_scan_without_a_window_reads_only_the_default_recent_window(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    fixture = (
+        Path(__file__).parent / "fixtures" / "codex" / "rollout-2026-07-17T10-00-00-session-1.jsonl"
+    )
+    fixture_copy = tmp_path / fixture.name
+    fixture_copy.write_bytes(fixture.read_bytes())
+    store_path = tmp_path / "events.db"
+    argv = ["scan", "codex", "--source", f"codex={fixture_copy}", "--store", str(store_path)]
+    assert main([*argv, "--format", "json"]) == 0
+    captured = capsys.readouterr()
+    output = json.loads(captured.out)
+    assert "--since all" in captured.err
+    assert output["report"]["event_count"] == 0
+    window = output["report"]["source_coverage"]["codex"]["window"]
+    since = datetime.fromisoformat(window["since"].replace("Z", "+00:00"))
+    assert timedelta(days=29) < datetime.now(UTC) - since < timedelta(days=31)
+
+
+def test_ingest_without_a_window_still_reads_full_history(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    fixture = (
+        Path(__file__).parent / "fixtures" / "codex" / "rollout-2026-07-17T10-00-00-session-1.jsonl"
+    )
+    store_path = tmp_path / "events.db"
+    argv = ["ingest", "codex", "--source", f"codex={fixture}", "--store", str(store_path)]
+    assert main([*argv, "--format", "json"]) == 0
+    captured = capsys.readouterr()
+    assert captured.err == ""
+    with MiltonStore(store_path) as store:
+        assert store.report().event_count == 7
 
 
 def test_scan_until_is_an_exclusive_record_boundary(
